@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { ChatEvent } from "@/lib/faq/chat-events";
 import { currentSearchSchema } from "@/lib/faq/search-context";
+import { activityChecksSchema, activityKey, keepActivityChecks } from "./activity-checks";
 import type { CurrentSearch, TripResult } from "./current-search";
 
 export const interruptedMessage = "The reply was interrupted. You can try asking again.";
@@ -16,6 +17,7 @@ const turnSchema = z.object({
 
 const savedSession = z.object({
   filters: currentSearchSchema,
+  activityChecks: activityChecksSchema.default([]),
   turns: z.array(turnSchema),
   draft: z.string(),
   open: z.boolean(),
@@ -26,7 +28,7 @@ type Session = z.infer<typeof savedSession> & { results?: TripResult[] };
 
 export function useSearchSession(initial: CurrentSearch) {
   const [session, setSession] = useState<Session>({
-    filters: initial, turns: [], draft: "", open: false, streaming: false,
+    filters: initial, activityChecks: [], turns: [], draft: "", open: false, streaming: false,
   });
   const current = useRef(session);
   const active = useRef<AbortController | null>(null);
@@ -34,9 +36,9 @@ export function useSearchSession(initial: CurrentSearch) {
   function save(next: Session) {
     current.current = next;
     setSession(next);
-    const { filters, turns, draft, open, streaming } = next;
+    const { filters, activityChecks, turns, draft, open, streaming } = next;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify({ filters, turns, draft, open, streaming }));
+      sessionStorage.setItem(storageKey, JSON.stringify({ filters, activityChecks, turns, draft, open, streaming }));
     } catch {
       // The current page still works when browser storage is unavailable.
     }
@@ -62,13 +64,23 @@ export function useSearchSession(initial: CurrentSearch) {
   function update(changes: Partial<CurrentSearch>) {
     stop();
     const snapshot = current.current;
-    save({ ...snapshot, filters: { ...snapshot.filters, ...changes }, results: undefined });
+    const filters = { ...snapshot.filters, ...changes };
+    save({
+      ...snapshot, filters, activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks), results: undefined,
+    });
+  }
+
+  function removeActivity(activity: string) {
+    const requiredActivities = current.current.filters.requiredActivities?.filter(
+      name => activityKey(name) !== activityKey(activity),
+    );
+    update({ requiredActivities: requiredActivities?.length ? requiredActivities : undefined });
   }
 
   function reset() {
     active.current?.abort();
     active.current = null;
-    save({ filters: initial, turns: [], draft: "", open: false, streaming: false });
+    save({ filters: initial, activityChecks: [], turns: [], draft: "", open: false, streaming: false });
     try {
       sessionStorage.removeItem(storageKey);
     } catch {
@@ -104,14 +116,14 @@ export function useSearchSession(initial: CurrentSearch) {
       turns: [...snapshot.turns, { question, answer: "", sources: [] }],
     });
     const history = snapshot.turns.slice(-8).map(({ question, answer }) => ({ question, answer: answer.slice(0, 4000) }));
-    return { controller, history, currentSearch: snapshot.filters };
+    return { controller, history, currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
   }
 
   function receive(controller: AbortController, event: ChatEvent) {
     if (active.current !== controller) return;
     const snapshot = current.current;
     if (event.type === "search_updated") {
-      save({ ...snapshot, filters: event.filters, results: event.results });
+      save({ ...snapshot, filters: event.filters, results: event.results, activityChecks: event.activityChecks ?? [] });
     } else if (event.type === "text_delta" || event.type === "source") {
       const turns = [...snapshot.turns];
       const last = turns.length - 1;
@@ -127,7 +139,7 @@ export function useSearchSession(initial: CurrentSearch) {
   }
 
   return {
-    session, update, reset, start, stop, finish, receive,
+    session, update, removeActivity, reset, start, stop, finish, receive,
     setOpen: (open: boolean) => save({ ...current.current, open }),
     setDraft: (draft: string) => save({ ...current.current, draft }),
   };
