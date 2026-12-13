@@ -16,7 +16,13 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Project requirements
+
+Whenever you're unsure about the project requirements, consult the [original hiring brief](docs/project-requirements.md) before making an implementation decision.
+
 ## Agent skills
+
+Find project skills in [`.agents/skills/`](.agents/skills/) and their sources in [`skills-lock.json`](skills-lock.json). The [AI workflow log](ai-logs/README.md) records how we set up the skills and used them to plan trip search.
 
 ### Issue tracker
 

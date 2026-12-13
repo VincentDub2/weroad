@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 V1 design approved on 13 December 2026 · Three to four development days · English only
 
-[Hiring brief](../../README.md) · [Glossary](../../GLOSSARY.md) · [Streaming decision](../../docs/adr/0001-stream-search-updates.md) · [Evaluation scenarios](evaluation-scenarios.md) · [Implementation tickets](#implementation-tickets)
+[Hiring brief](../../docs/project-requirements.md) · [Glossary](../../GLOSSARY.md) · [Streaming decision](../../docs/adr/0001-stream-search-updates.md) · [Evaluation scenarios](evaluation-scenarios.md) · [Implementation tickets](#implementation-tickets)
 
 ## Problem Statement
 
