@@ -72,7 +72,7 @@ export function tripTools(
   const explore = tool(
     (input) => {
       const { activitySearch, ...changes } = input;
-      const { report, reject } = timeTool("searchTrips", emit, input);
+      const { report, reject } = timeTool("searchTrips", emit);
       if (activitySearch) {
         if (Object.keys(changes).length) return reject("Search for activity evidence without trip filters.");
         const { activity, query } = activitySearch;
@@ -106,7 +106,7 @@ export function tripTools(
   const details = tool(
     (input) => {
       const { tripId } = input;
-      const { report, reject } = timeTool("getTripDetails", emit, input);
+      const { report, reject } = timeTool("getTripDetails", emit);
       const trip = trips.find(({ id }) => id === tripId);
       if (!trip) return reject("Unknown trip ID.");
       inspectedTrips.add(tripId);
@@ -125,7 +125,7 @@ export function tripTools(
   const update = tool(
     (input) => {
       const { changes, activityChecks = [] } = input;
-      const { report, reject } = timeTool("updateSearchFilters", emit, input);
+      const { report, reject } = timeTool("updateSearchFilters", emit);
       const filters = applySearchChanges(current, changes);
       if (!filters || (!Object.keys(changes).length && !activityChecks.length)) {
         return reject("Provide at least one valid filter change. The current search is unchanged.");
@@ -155,7 +155,7 @@ export function tripTools(
   const show = tool(
     (input) => {
       const { resultSetId, tripIds } = input;
-      const { report, reject } = timeTool("showTrips", emit, input);
+      const { report, reject } = timeTool("showTrips", emit);
       if (presented) return reject("This reply already has cards.");
       const set = resultSets.get(resultSetId);
       if (!set) return reject("Use a resultSetId from this turn.");

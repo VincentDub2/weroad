@@ -7,7 +7,7 @@ import {
 } from "langchain";
 import { z } from "zod";
 import { faqAnswer } from "./answer";
-import { timeTool, type ChatEvent, type EmitChatEvent } from "./chat-events";
+import { timeTool, type EmitChatEvent } from "./chat-events";
 import { faqSystemPrompt, tripSystemPrompt } from "./prompt";
 import type { ChatHistory } from "./search-context";
 import { tripTools } from "./trip-tools";
@@ -44,7 +44,7 @@ export async function streamFaqTurn(
   const faqTool = tool(
     (input) => {
       const { query, destination } = input;
-      const { report } = timeTool("searchFaqs", emit, input);
+      const { report } = timeTool("searchFaqs", emit);
       const requestedDestination = destination?.trim().toLowerCase();
       const scope = destinations.find((name) => name.toLowerCase() === requestedDestination)
         ?? (destinations.length === 1 ? destinations[0] : null);

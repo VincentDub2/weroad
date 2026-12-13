@@ -48,11 +48,13 @@ LANGFUSE_PROJECT_ID=your_project_id
 
 Use the base URL for your region or self-hosted instance. Tracing requires both keys and the base URL. Use HTTPS except for local testing on loopback. The optional project ID is the segment after `/project/` in your Langfuse URL. With HTTPS and this ID, **Developer panel → Open trace** links to the [private trace](https://langfuse.com/docs/observability/features/url). A link can appear before delivery succeeds. If the service is unavailable, the link may have no data.
 
-Each conversation has a random session ID that survives refresh and changes on Reset. By default, the server sends [OpenTelemetry data](https://langfuse.com/integrations/native/opentelemetry) with timings, outcome, tool names, result counts, error summaries, model and available token counts. It includes a numeric gateway cost when supplied. Langfuse can also [estimate cost from configured model prices](https://langfuse.com/docs/observability/features/token-and-cost-tracking). Missing usage or cost stays unknown.
+Each conversation has a random session ID that survives refresh and changes on Reset. The [Langfuse integration for LangChain](https://langfuse.com/integrations/frameworks/langchain) records one trace per turn. By default the server sends timing, outcome, tool names, result counts, error summaries, model identity and available usage and cost data.
 
-For **test conversations**, set `LANGFUSE_CAPTURE_CONTENT=true` on the server and restart Next.js. New traces include the question, current filters, answer, displayed departures, current-turn model messages, tool inputs and outputs, and a short error description when available. The exporter omits system prompts and previous turns, masks common email addresses, phone numbers and credentials, and truncates large fields. Free text can still contain personal information. Leave this setting unset for real traveler conversations.
+For **test conversations**, set `LANGFUSE_CAPTURE_CONTENT=true` on the server and restart Next.js. In a new trace, select any **chat-model** generation and open **Raw → Input**. Inspect `messages` for the system prompt, search context, history and earlier tool exchanges. Expand `tools` for every available description and parameter schema, including unused tools. The **Messages** tab shows the conversation and executed tools. The **trip-search** root shows the original search, answer and displayed departures.
 
-The server closes the chat stream before exporting. A failed export logs a generic warning and never retries the chat. [Replay the checks](docs/demo-checks.md#inspect-a-search-turn) without external services.
+Detailed capture includes prior turns and tool results. The server masks common credentials, emails and phone numbers, but free text can still contain personal information. Leave this setting unset for real traveler conversations.
+
+Next.js [`after`](https://nextjs.org/docs/app/api-reference/functions/after) keeps trace delivery alive after the response. The chat stream does not wait for the export or replay the turn if delivery fails. [Replay the checks](docs/demo-checks.md#inspect-a-search-turn) without external services.
 
 ## Try a search
 
