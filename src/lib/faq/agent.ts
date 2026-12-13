@@ -5,7 +5,7 @@ import { AIMessageChunk } from "@langchain/core/messages";
 import { createAgent, createMiddleware, tool } from "langchain";
 import { z } from "zod";
 import { faqAnswer } from "./answer";
-import { timeTool, type ChatEvent } from "./chat-events";
+import { timeTool, type ChatEvent, type EmitChatEvent } from "./chat-events";
 import { faqSystemPrompt, tripSystemPrompt } from "./prompt";
 import type { ChatHistory } from "./search-context";
 import { tripTools } from "./trip-tools";
@@ -29,7 +29,7 @@ type Limit = Exclude<Extract<ChatEvent, { type: "interrupted" }>["reason"], "pro
 export async function streamFaqTurn(
   question: string,
   { model, callbacks, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
-  emit: (event: ChatEvent) => void,
+  emit: EmitChatEvent,
 ) {
   const startedAt = now();
   const controller = new AbortController();
@@ -69,15 +69,15 @@ export async function streamFaqTurn(
   const catalog = currentSearch && tripTools(currentSearch, emit, requireTime, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
-    ({ query, destination }) => {
-      const { report } = timeTool("searchFaqs", emit);
+    (input) => {
+      const { query, destination } = input;
+      const { report } = timeTool("searchFaqs", emit, input);
       const requestedDestination = destination?.trim().toLowerCase();
       const scope = destinations.find((name) => name.toLowerCase() === requestedDestination)
         ?? (destinations.length === 1 ? destinations[0] : null);
       const results = searchFaqs(query, scope);
       for (const article of results) articles.set(article.id, article);
-      report(results.length);
-      return results.map(({ id, title, body, destination }) => ({ id, title, body, destination }));
+      return report(results.length, results.map(({ id, title, body, destination }) => ({ id, title, body, destination })));
     },
     {
       name: "searchFaqs",

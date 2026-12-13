@@ -304,11 +304,112 @@ function readSpans(body: string) {
 }
 
 const langfuse = {
+  LANGFUSE_CAPTURE_CONTENT: "false",
   LANGFUSE_PUBLIC_KEY: "public-fixture",
   LANGFUSE_SECRET_KEY: "secret-fixture",
   LANGFUSE_BASE_URL: "https://traces.invalid",
   LANGFUSE_PROJECT_ID: "demo",
 };
+
+function captureTrace(t: TestContext, gateway: typeof fetch, detailed = true) {
+  configureGateway(t, "gateway-fixture");
+  Object.assign(process.env, langfuse, { LANGFUSE_CAPTURE_CONTENT: String(detailed) });
+  let body = "";
+  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    if (!String(input).startsWith("https://traces.invalid/")) return gateway(input, init);
+    body = String(init.body);
+    return Response.json({});
+  });
+  return () => {
+    assert.doesNotMatch(body, /traveler@example|private-history|secret-fixture|gateway-fixture|private-token|5551234567|systemPrompt/);
+    return readSpans(body).map((span: { attributes: { key: string; value: { stringValue: string } }[] }) =>
+      Object.fromEntries(span.attributes.map(({ key, value }) => [key.replace("langfuse.observation.", ""), value.stringValue])));
+  };
+}
+
+test("detailed tracing connects the reply and model calls to the selected search result", async t => {
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
+    if (call === 2) {
+      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
+      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
+    }
+    return [{ role: "assistant", content: "Here is Bali." }];
+  });
+  const readTrace = captureTrace(t, gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("February please traveler@example.org +15551234567",
+    january, [{ question: "private-history", answer: "OK" }])));
+  assert.equal(events.at(-1)?.type, "done");
+  assert.doesNotMatch(JSON.stringify(events), /resultSetId|tool_calls/);
+  const [turn, first, update, second, show, last] = readTrace();
+  assert.match(JSON.parse(turn.input).question, /February please/);
+  assert.deepEqual(JSON.parse(turn.input).currentSearch, january);
+  assert.equal(JSON.parse(turn.output).answer, "Here is Bali.");
+  assert.equal(JSON.parse(turn.output).recommendations.trips[0].featuredDeparture.id, "15-10");
+  assert.match(first.input, /February please/);
+  assert.match(first.output, /updateSearchFilters/);
+  assert.deepEqual(JSON.parse(update.input), { changes: february });
+  const result = JSON.parse(update.output);
+  assert.equal(result.results[0].featuredDeparture.id, "15-10");
+  assert.ok(result.resultSetId && second.input.includes(result.resultSetId));
+  assert.deepEqual(JSON.parse(show.input), { resultSetId: result.resultSetId, tripIds: [15] });
+  assert.deepEqual(JSON.parse(show.output), { shown: [15] });
+  assert.match(last.output, /Here is Bali/);
+});
+
+for (const detailed of [true, false]) {
+  test(`trace explains a failed generation without leaking credentials (content ${detailed})`, async t => {
+    const readTrace = captureTrace(t, async () => Response.json({
+      error: { message: "Too many calls for traveler@example.org Bearer private-token gateway-fixture", extra: "private-history" },
+    }, { status: 429 }), detailed);
+    const events = await readEvents(await POST(request()));
+    assert.deepEqual(events.at(-1), { type: "interrupted", reason: "provider", status: 429 });
+    assert.doesNotMatch(JSON.stringify(events), /Too many|private-token/);
+    const spans = readTrace();
+    assert.equal(spans.length, 2);
+    for (const span of spans) {
+      assert.equal(span.level, "ERROR");
+      assert.match(span.status_message, /429/);
+      if (detailed) {
+        assert.match(span.input, /Are flights included/);
+        assert.match(span.status_message, /Too many calls/);
+        assert.match(span.output, /Too many calls/);
+      } else {
+        assert.doesNotMatch(JSON.stringify(span), /Too many|flights/);
+      }
+    }
+  });
+}
+
+test("a non-JSON gateway error retains the HTTP description without the response body", async t => {
+  const readTrace = captureTrace(t, async () => new Response("private-history", { status: 503 }));
+  await readEvents(await POST(request()));
+  const [turn, generation] = readTrace();
+  assert.match(generation.status_message, /503 Service Unavailable/);
+  assert.equal(turn.status_message, generation.status_message);
+});
+
+test("the turn explains a model call limit separately from a provider error", async t => {
+  const gateway = simulatedGateway(() => [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }]);
+  const readTrace = captureTrace(t, gateway.fetch);
+  process.env.CHAT_MAX_MODEL_CALLS = "2";
+  await readEvents(await POST(searchRequest("Find Bali.")));
+  const [turn] = readTrace();
+  assert.match(turn.status_message, /model call limit/);
+});
+
+test("a rejected tool explains its own failure even if the agent recovers", async t => {
+  const gateway = simulatedGateway((_, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId: "unknown", tripIds: [15] })] }]
+    : [{ role: "assistant", content: "Please search again." }]);
+  const readTrace = captureTrace(t, gateway.fetch);
+  await readEvents(await POST(searchRequest("Show me Bali.")));
+  const [turn, , show] = readTrace();
+  assert.equal(turn.level, undefined);
+  assert.equal(show.level, "ERROR");
+  assert.match(show.status_message, /Use a resultSetId from this turn/);
+  assert.equal(JSON.parse(show.output).error, show.status_message);
+});
 
 test("a private turn links to its trace with model usage and timed tools only", async t => {
   configureGateway(t, "gateway-fixture");
