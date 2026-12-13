@@ -1,7 +1,7 @@
 import { tool } from "langchain";
 import { z } from "zod";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
-import { browseTrips, resolveDates } from "@/app/catalog/browse";
+import { browseTrips, resolveDates, type Exclusions } from "@/app/catalog/browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
 import {
@@ -9,10 +9,25 @@ import {
   keepActivityChecks, searchWithActivityChecks, type ActivityChecks,
 } from "@/app/catalog/activity-checks";
 import { findActivityCandidates, mergeActivityChecks, validateActivityEvidence } from "./activity-evidence";
-import type { ChatEvent } from "./chat-events";
+import { timeTool, type ChatEvent, type ToolResult } from "./chat-events";
 import { applySearchChanges, searchChangesSchema } from "./search-context";
 
 const searchCatalog = createTripSearch(trips);
+
+// Report the changed dimensions, never the model's raw tool arguments.
+function changedFields(before: CurrentSearch, after: CurrentSearch, reviewed = false) {
+  const fields: NonNullable<ToolResult["fields"]> = [];
+  if (before.query !== after.query) fields.push("query");
+  if (before.from !== after.from || before.to !== after.to || before.relativeDates !== after.relativeDates
+    || before.dateMode !== after.dateMode) fields.push("dates");
+  if (before.budgetEur !== after.budgetEur || before.budgetScope !== after.budgetScope) fields.push("budget");
+  if (before.partySize !== after.partySize) fields.push("travelers");
+  if (before.mood !== after.mood) fields.push("mood");
+  if (before.feature !== after.feature) fields.push("ordering");
+  if (JSON.stringify(before.requiredActivities) !== JSON.stringify(after.requiredActivities)) fields.push("activities");
+  if (reviewed) fields.push("evidence");
+  return fields;
+}
 
 function summarize(trips: TripResult[]) {
   return trips.slice(0, 3).map(({ id, title, featuredDeparture, excerpts, activityEvidence }) => ({
@@ -30,30 +45,44 @@ export function tripTools(
   let checks = keepActivityChecks(current.requiredActivities, initialChecks);
   const retrievedByActivity = new Map<string, Set<number>>();
   const inspectedTrips = new Set<number>();
-  const search = (filters: CurrentSearch) => searchWithActivityChecks(searchCatalog, filters, checks);
-  const incomplete = (filters: CurrentSearch) => activityChecksIncomplete(filters.requiredActivities, checks);
+  const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
+
+  function runSearch(filters: CurrentSearch, reviewed = false) {
+    const exclusions: Exclusions = {};
+    const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters, exclusions);
+    const count = results.length;
+    return {
+      results,
+      inspection: { fields: changedFields(current, filters, reviewed), exclusions, alternatives: alternatives.length },
+      output: {
+        filters, results: summarize(results), count, alternatives,
+        activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
+      },
+    };
+  }
 
   const explore = tool(
     ({ activitySearch, ...changes }) => {
+      const { report, reject } = timeTool("searchTrips", emit);
       if (activitySearch) {
-        if (Object.keys(changes).length) return { error: "Search for activity evidence without trip filters." };
+        if (Object.keys(changes).length) return reject("Search for activity evidence without trip filters.");
         const { activity, query } = activitySearch;
         const key = activityKey(activity);
         const candidates = findActivityCandidates(query);
         const retrieved = retrievedByActivity.get(key) ?? new Set<number>();
         for (const { tripId } of candidates) retrieved.add(tripId);
         retrievedByActivity.set(key, retrieved);
-        emit({ type: "tool_result", tool: "searchTrips", count: candidates.length });
+        report(candidates.length, { candidates: true });
         return { activity, catalogSize: trips.length, candidates };
       }
       const proposed = applySearchChanges(current, changes);
-      if (!proposed) return { error: "Use valid dates and a valid range." };
+      if (!proposed) return reject("Use valid dates and a valid range.");
       if (proposed.partySize < current.partySize) {
-        return { error: "Explore options with enough seats for the current party." };
+        return reject("Explore options with enough seats for the current party.");
       }
-      const { exactMatches: results, alternatives } = searchWithAlternatives(search, proposed);
-      emit({ type: "tool_result", tool: "searchTrips", count: results.length });
-      return { filters: proposed, results: summarize(results), count: results.length, alternatives, activityChecksIncomplete: incomplete(proposed) };
+      const { inspection, output } = runSearch(proposed);
+      report(output.count, inspection);
+      return output;
     },
     {
       name: "searchTrips",
@@ -69,13 +98,14 @@ export function tripTools(
 
   const details = tool(
     ({ tripId }) => {
+      const { report, reject } = timeTool("getTripDetails", emit);
       const trip = trips.find(({ id }) => id === tripId);
-      if (!trip) return { error: "Unknown trip ID." };
+      if (!trip) return reject("Unknown trip ID.");
       inspectedTrips.add(tripId);
       const { id, title, shortDescription, description, itinerary, url } = trip;
       const [available] = browseTrips([trip], current);
       const departures = available?.departures ?? [];
-      emit({ type: "tool_result", tool: "getTripDetails", count: departures.length });
+      report(departures.length);
       return { id, title, shortDescription, description, itinerary, url, departures };
     },
     {
@@ -87,25 +117,26 @@ export function tripTools(
 
   const update = tool(
     ({ changes, activityChecks = [] }) => {
+      const { report, reject } = timeTool("updateSearchFilters", emit);
       const filters = applySearchChanges(current, changes);
       if (!filters || (!Object.keys(changes).length && !activityChecks.length)) {
-        return { error: "Provide at least one valid filter change. The current search is unchanged." };
+        return reject("Provide at least one valid filter change. The current search is unchanged.");
       }
       const activeReviews = activityChecks.filter(({ activity }) => filters.requiredActivities?.some(name => activityKey(name) === activityKey(activity)));
       const reviewed = activeReviews.every(({ activity, reviews }) => reviews.every(({ tripId }) =>
         inspectedTrips.has(tripId) || retrievedByActivity.get(activityKey(activity))?.has(tripId),
       ));
       if (activeReviews.length !== activityChecks.length || !reviewed || !validateActivityEvidence(activeReviews)) {
-        return { error: "Review a retrieved candidate or its trip details and quote its catalog source for an active requirement. The current search is unchanged." };
+        return reject("Review a retrieved candidate or its trip details and quote its catalog source for an active requirement. The current search is unchanged.");
       }
       requireTime();
       checks = mergeActivityChecks(filters.requiredActivities ?? [], checks, activeReviews, retrievedByActivity);
-      const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters);
+      const { results, inspection, output } = runSearch(filters, activeReviews.length > 0);
       requireTime();
       current = filters;
-      emit({ type: "search_updated", filters, results, ...(checks.length ? { activityChecks: checks } : {}) });
-      emit({ type: "tool_result", tool: "updateSearchFilters", count: results.length });
-      return { filters, results: summarize(results), count: results.length, alternatives, activityChecksIncomplete: incomplete(filters) };
+      emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
+      report(output.count, inspection);
+      return output;
     },
     {
       name: "updateSearchFilters",

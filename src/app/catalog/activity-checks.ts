@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exclude, type Exclusions } from "./browse";
 import type { createTripSearch, CurrentSearch, TripResult } from "./current-search";
 
 export const activityNameSchema = z.string().trim().min(1).max(100);
@@ -60,8 +61,9 @@ export function searchWithActivityChecks(
   search: ReturnType<typeof createTripSearch>,
   filters: CurrentSearch,
   checks: ActivityChecks,
+  exclusions?: Exclusions,
 ): TripResult[] {
-  const results = search(filters);
+  const results = search(filters, exclusions);
   if (!filters.requiredActivities?.length) return results;
 
   const verified = new Map(checks.map(({ activity, reviews }) => [
@@ -73,7 +75,10 @@ export function searchWithActivityChecks(
       const evidence = evidenceByTrip?.get(trip.id);
       return evidence ? [{ activity, ...evidence }] : [];
     });
-    if (activityEvidence.length !== required.length) return [];
+    if (activityEvidence.length !== required.length) {
+      exclude(exclusions, "activity", trip.departures.length);
+      return [];
+    }
     return [{ ...trip, activityEvidence }];
   });
 }

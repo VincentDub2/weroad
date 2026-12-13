@@ -8,9 +8,10 @@ import { interruptedMessage, type SearchSession } from "@/app/catalog/search-ses
 
 const suggestions = ["Help me find a trip", "Are flights included?"];
 
-export function FaqChat({ chat, children, onClose }: {
+export function FaqChat({ chat, children, inspector, onClose }: {
   chat: SearchSession;
   children: ReactNode;
+  inspector: ReactNode;
   onClose: () => void;
 }) {
   const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
@@ -230,6 +231,7 @@ export function FaqChat({ chat, children, onClose }: {
           </form>
         </section>
       )}
+      {open && inspector}
     </aside>
   );
 }

@@ -54,25 +54,36 @@ export function resolveDates({ referenceDate, relativeDates, from, to }: BrowseF
   };
 }
 
+export const exclusionReasons = ["query", "started", "soldOut", "closed", "seats", "dates", "budget", "activity"] as const;
+type Exclusion = typeof exclusionReasons[number];
+export type Exclusions = Partial<Record<Exclusion, number>>;
+
+// Count only the first failed condition for each departure.
+export function exclude(counts: Exclusions | undefined, reason: Exclusion, count = 1) {
+  if (counts) counts[reason] = (counts[reason] ?? 0) + count;
+  return false;
+}
+
 export function browseTrips(
   trips: readonly BrowseTrip[],
   filters: BrowseFilters,
+  exclusions?: Exclusions,
 ) {
   const { partySize, referenceDate, dateMode, budgetEur, budgetScope, feature } = filters;
   const { from, to } = resolveDates(filters);
   const travelersToPrice = budgetScope === "party" ? partySize : 1;
   return trips.flatMap(({ scheduledDepartures, ...trip }) => {
     const departures = scheduledDepartures
-      .filter(
-        (departure) =>
-          departure.startingDate > referenceDate &&
-          (!from || departure.startingDate >= from) &&
-          (!to || (dateMode === "departure" ? departure.startingDate : departure.endingDate) <= to) &&
-          (budgetEur === undefined || departure.priceEur * travelersToPrice <= budgetEur) &&
-          departure.seatsLeft > 0 &&
-          departure.seatsLeft >= partySize &&
-          openSales.has(departure.salesStatus),
-      )
+      .filter(departure => {
+        if (departure.startingDate <= referenceDate) return exclude(exclusions, "started");
+        if (departure.salesStatus === "SOLD_OUT") return exclude(exclusions, "soldOut");
+        if (!openSales.has(departure.salesStatus)) return exclude(exclusions, "closed");
+        if (departure.seatsLeft < partySize || departure.seatsLeft <= 0) return exclude(exclusions, "seats");
+        const lastDate = dateMode === "departure" ? departure.startingDate : departure.endingDate;
+        if ((from && departure.startingDate < from) || (to && lastDate > to)) return exclude(exclusions, "dates");
+        if (budgetEur !== undefined && departure.priceEur * travelersToPrice > budgetEur) return exclude(exclusions, "budget");
+        return true;
+      })
       .sort((a, b) => {
         const date = a.startingDate.localeCompare(b.startingDate);
         const price = a.priceEur - b.priceEur;
