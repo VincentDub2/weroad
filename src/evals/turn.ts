@@ -97,7 +97,7 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
     if (exportTrace) callbacks.push({ handleLLMEnd: exportTrace });
     if (step.interruption === "elapsed") limits.elapsedMs = 10;
     await streamFaqTurn(step.question, {
-      model, callbacks, limits, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
+      model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
     }, event => events.push(event));
   }
   for (const queries of searches.values()) if (details.length) queries.push(details);

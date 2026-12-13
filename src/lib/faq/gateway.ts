@@ -1,4 +1,5 @@
 import { ChatOpenAI } from "@langchain/openai";
+import { defaultSummaryTokens } from "./summarization";
 import { defaultLimits } from "./agent";
 
 function positiveInteger(value: string | undefined, fallback: number) {
@@ -22,6 +23,7 @@ export function gatewayOptions(apiKey: string, { streamUsage = false } = {}) {
       streamUsage,
       maxRetries: 1,
     }),
+    summaryTokens: positiveInteger(process.env.CHAT_SUMMARY_TOKENS, defaultSummaryTokens),
     limits: {
       modelCalls: positiveInteger(process.env.CHAT_MAX_MODEL_CALLS, defaultLimits.modelCalls),
       toolCalls: positiveInteger(process.env.CHAT_MAX_TOOL_CALLS, defaultLimits.toolCalls),

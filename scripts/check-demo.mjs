@@ -19,10 +19,20 @@ const url = "http://127.0.0.1:" + port;
 
 function gateway() {
   const mock = simulatedGateway(({ messages }, call) => {
+    if (messages.length === 1 && messages[0].content.startsWith("Summarize this travel conversation")) {
+      assert.match(messages[0].content, /showTrips/);
+      return [{ role: "assistant", content: "Private summary of the hiking cards. Peru was first." }];
+    }
     const start = messages.findLastIndex(m => m.role === "user");
     const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
+    if (messages[start].content === "Describe the walk") reply = "[TRIP] " + "Trail description. ".repeat(1400);
+    if (messages[start].content === "Which was first?") {
+      assert.ok(messages.some(m => m.content.includes("Private summary")));
+      assert.ok(!messages.some(m => m.content.includes("Trail description")));
+      reply = "[TRIP] Peru was first.";
+    }
     if (messages[start].content === "Slow reply") {
       reply = tools.length ? "This answer should be discarded" : { name: "searchTrips", args: {} };
     }
@@ -225,6 +235,29 @@ async function discovery(page) {
   await button("Back to search").click();
   await expect(page.getByRole("searchbox")).toHaveValue("Nature");
   await expect(travelers).toHaveValue("2");
+  await button("Refine your search in chat").click();
+  for (const question of ["Describe the walk", "Which was first?"]) {
+    await page.getByRole("textbox", { name: "Your question" }).fill(question);
+    await button("Send question").click();
+    await expect(button("Send question")).toBeVisible();
+  }
+  await expect(page.getByRole("log")).toContainText("Peru was first.");
+  await page.reload();
+  await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
+  await expect(page.getByRole("log")).toContainText("Trail description");
+  await expect(page.getByRole("log")).not.toContainText("Private summary");
+  const deleted = page.waitForResponse(r => r.request().method() === "DELETE" && r.ok());
+  if (page.viewportSize().width === 390) {
+    await button("Back to search").click();
+    await button("Reset").click();
+    await expect(travelers).toHaveValue("1");
+    await button("Refine your search in chat").click();
+  } else {
+    await button("New chat").click();
+    await button("Start new chat").click();
+  }
+  await deleted;
+  await expect(page.getByRole("log")).toBeEmpty();
 }
 
 async function clearDuringReply(page) {
@@ -412,6 +445,7 @@ async function check(browser, baseURL, enabled) {
       AI_GATEWAY_BASE_URL: baseURL,
       AI_GATEWAY_MODEL: "fixture",
       CHAT_CHECKPOINTER: "memory",
+      CHAT_SUMMARY_TOKENS: "6000",
       LANGFUSE_SECRET_KEY: "",
       CHAT_MAX_MODEL_CALLS: "", CHAT_MAX_TOOL_CALLS: "", CHAT_MAX_ELAPSED_MS: "",
     },

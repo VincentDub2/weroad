@@ -438,6 +438,8 @@ test("detailed tracing connects the reply and model calls to the selected search
 
 test("every generation matches the gateway's complete history, tool exchanges and available schemas", async t => {
   configureGateway(t, "fixture");
+  // Exercise large trace payloads without compressing this particular conversation.
+  process.env.CHAT_SUMMARY_TOKENS = "30000";
   const id = crypto.randomUUID();
   const seed = simulatedGateway((_, call) => [{ role: "assistant", content: "[TRIP] " + "A".repeat(3980) + " end " + call }]);
   const mock = t.mock.method(globalThis, "fetch", seed.fetch);
@@ -873,3 +875,47 @@ test("a priced list cannot bypass an explicit text-only request, rejected select
     assert.equal(events.filter(e => e.type === "trips_shown").length, mode === "explicit" ? 1 : 0, mode);
   }
 });
+
+for (const capture of [false, true]) {
+  test(`one private summary generation shares the turn trace and capture policy (content ${capture})`, async t => {
+    configureGateway(t, "gateway-fixture");
+    Object.assign(process.env, langfuse, { LANGFUSE_CAPTURE_CONTENT: String(capture), CHAT_SUMMARY_TOKENS: "250" });
+    const { spans, delivery } = captureSpans(t);
+    const id = crypto.randomUUID();
+    const gateway = simulatedGateway((_, call) => [{ role: "assistant", content: [
+      "[TRIP] " + "Long message. ".repeat(100),
+      "Private summary traveler@example.org",
+      "[TRIP] Public answer",
+    ][call - 1] }]);
+    const requests: { tools?: unknown[] }[] = [];
+    t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      const response = await gateway.fetch(input, init);
+      const usage = { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50, cost: 0.001 };
+      const body = (await response.text()).replace("data: [DONE]", 'data: ' + JSON.stringify({ choices: [], usage }) + '\n\ndata: [DONE]');
+      return new Response(body, { headers: response.headers });
+    });
+    await readEvents(await POST(searchRequest("Original", january, id)));
+    spans.length = 0;
+    const events = await readEvents(await POST(searchRequest("Next", january, id, true)));
+    assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Public answer" }]);
+    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [5, 0, 5]);
+    assert.deepEqual(spans.map(s => s.name), ["chat-summary", "chat-model", "trip-search"]);
+    assert.equal(delivery.mock.callCount(), 2);
+    const [summary, model, root] = spans;
+    for (const span of [summary, model]) {
+      assert.equal(span.spanContext().traceId, root.spanContext().traceId);
+      assert.equal(span.parentSpanContext?.spanId, root.spanContext().spanId);
+      assert.equal(span.attributes["session.id"], id);
+      assert.equal(span.attributes["langfuse.observation.type"], "generation");
+      assert.equal(JSON.parse(String(span.attributes["langfuse.observation.usage_details"])).total, 50);
+      assert.equal(JSON.parse(String(span.attributes["langfuse.observation.cost_details"])).total, 0.001);
+    }
+    const attributes = JSON.stringify(spans.map(s => s.attributes));
+    assert.doesNotMatch(attributes, /traveler@example/);
+    if (capture) {
+      assert.match(String(summary.attributes["langfuse.observation.output"]), /Private summary/);
+      assert.match(String(model.attributes["langfuse.observation.input"]), /Private summary/);
+    } else assert.doesNotMatch(attributes, /Private summary|Public answer|Long message/);
+  });
+}
