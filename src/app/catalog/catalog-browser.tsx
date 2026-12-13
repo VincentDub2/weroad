@@ -12,6 +12,8 @@ import { createTripSearch, type CurrentSearch, type TripResult } from "./current
 import { useSearchSession } from "./search-session";
 import { RankingControls, SearchControls } from "./search-controls";
 import { SearchAlternatives } from "./search-alternatives";
+import { ActivityControls, ActivityEvidence } from "./activity-controls";
+import { activityChecksIncomplete, searchWithActivityChecks } from "./activity-checks";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const euro = new Intl.NumberFormat("en-IE", {
@@ -58,6 +60,7 @@ function TripCard({ trip, onOpen, filters }: {
       ) : (
         <p className="catalog-description">{trip.shortDescription}</p>
       )}
+      <ActivityEvidence evidence={trip.activityEvidence} />
       {filters.mood && <p className="catalog-mood">{filters.mood} · {trip.moods[filters.mood]}/100</p>}
       <div className="catalog-featured">
         <p><CalendarDays size={16} aria-hidden="true" /> {dates(departure)}</p>
@@ -193,7 +196,10 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
   const compareButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<{ tripId: number; filters: CurrentSearch }>();
-  const search = useMemo(() => createTripSearch(trips), [trips]);
+  const searchCatalog = useMemo(() => createTripSearch(trips), [trips]);
+  const search = useMemo(() => (filters: CurrentSearch) =>
+    searchWithActivityChecks(searchCatalog, filters, session.activityChecks), [searchCatalog, session.activityChecks]);
+  const incomplete = activityChecksIncomplete(filters.requiredActivities, session.activityChecks);
   const results = useMemo(() => session.results ?? search(filters), [filters, search, session.results]);
   const openTrip = opened?.filters === filters && results.find((trip) => trip.id === opened.tripId);
 
@@ -242,6 +248,12 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
       )}
       <section id="catalog-filters" className="catalog-controls" aria-label="Search trips">
         <SearchControls filters={filters} update={update} />
+        <ActivityControls
+          activities={filters.requiredActivities}
+          remove={chat.removeActivity}
+          incomplete={incomplete}
+          hasMatches={results.length > 0}
+        />
         <div className="catalog-control-fields">
           <div className="catalog-simulation">
             <Info size={17} aria-hidden="true" />

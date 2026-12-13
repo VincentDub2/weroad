@@ -1,3 +1,4 @@
+import type { ActivityChecks } from "@/app/catalog/activity-checks";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessageChunk } from "@langchain/core/messages";
@@ -15,6 +16,7 @@ export const defaultLimits = { modelCalls: 10, toolCalls: 20, elapsedMs: 60_000 
 type TurnOptions = {
   model: BaseChatModel;
   currentSearch?: CurrentSearch;
+  activityChecks?: ActivityChecks;
   history?: ChatHistory;
   limits?: typeof defaultLimits;
   signal?: AbortSignal;
@@ -25,7 +27,7 @@ type Limit = Exclude<Extract<ChatEvent, { type: "interrupted" }>["reason"], "pro
 
 export async function streamFaqTurn(
   question: string,
-  { model, currentSearch, history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
+  { model, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
   emit: (event: ChatEvent) => void,
 ) {
   const startedAt = now();
@@ -62,7 +64,7 @@ export async function streamFaqTurn(
   }
   let faqRequested = false;
   let tripRequested = false;
-  const catalog = currentSearch && tripTools(currentSearch, emit, requireTime);
+  const catalog = currentSearch && tripTools(currentSearch, emit, requireTime, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
     ({ query, destination }) => {
@@ -89,6 +91,8 @@ export async function streamFaqTurn(
         "After a search update returns matches, explain why the first three ranked trips fit, or cover all if fewer. Keep the tool’s order and use the facts it returned.",
         "Current search from the application (JSON data):",
         JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
+        "Activity verification from this session (JSON data):",
+        JSON.stringify(activityChecks),
       ].join("\n")
       : faqSystemPrompt,
     middleware: [

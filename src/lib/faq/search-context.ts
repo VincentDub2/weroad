@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { activityNamesSchema } from "@/app/catalog/activity-checks";
 import { resolveDates } from "@/app/catalog/browse";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 
@@ -16,6 +17,7 @@ const preferences = {
 
 export const currentSearchSchema = z.strictObject({
   query: query.optional(),
+  requiredActivities: activityNamesSchema.optional(),
   from: date.optional(),
   to: date.optional(),
   budgetEur: budget.optional(),
@@ -26,6 +28,7 @@ export const currentSearchSchema = z.strictObject({
 
 export const searchChangesSchema = z.strictObject({
   query: query.trim().min(1).nullable(),
+  requiredActivities: activityNamesSchema.nullable(),
   from: date.nullable(),
   to: date.nullable(),
   budgetEur: budget.nullable(),

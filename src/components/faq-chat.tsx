@@ -46,13 +46,13 @@ export function FaqChat({ chat, children, onClose }: {
     if (availability !== true || !question.trim()) return;
     const turn = start(question.trim());
     if (!turn) return;
-    const { controller, currentSearch, history } = turn;
+    const { controller, currentSearch, history, activityChecks } = turn;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question.trim(), currentSearch, history }),
+        body: JSON.stringify({ question: question.trim(), currentSearch, history, activityChecks }),
         signal: controller.signal,
       });
       if (response.status === 503 && !controller.signal.aborted) {
