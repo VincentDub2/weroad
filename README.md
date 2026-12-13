@@ -31,6 +31,23 @@ Chat sends questions, recent conversation and search context to the configured p
 | `CHAT_MAX_TOOL_CALLS` | 20 per message |
 | `CHAT_MAX_ELAPSED_MS` | 60000 per message |
 
+### Optional Langfuse tracing
+
+For [one trace per chat turn](https://langfuse.com/docs/observability/best-practices), add your project’s server-side settings to `.env.local` and restart Next.js. Chat and the developer panel work with all four variables omitted.
+
+```dotenv
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+LANGFUSE_PUBLIC_KEY=your_project_public_key
+LANGFUSE_SECRET_KEY=your_project_secret_key
+LANGFUSE_PROJECT_ID=your_project_id
+```
+
+Use the base URL for your region or self-hosted instance. Tracing requires both keys and the base URL. Use HTTPS except for local testing on loopback. The optional project ID is the segment after `/project/` in your Langfuse URL. With HTTPS and this ID, **Developer panel → Open trace** links to the [private trace](https://langfuse.com/docs/observability/features/url). A link can appear before delivery succeeds. If the service is unavailable, the link may have no data.
+
+Each conversation has a random session ID that survives refresh and changes on Reset. The server sends [OpenTelemetry data](https://langfuse.com/integrations/native/opentelemetry) with timings, outcome, tool names, result counts, model and available token counts. It includes a numeric gateway cost when supplied. Langfuse can also [estimate cost from configured model prices](https://langfuse.com/docs/observability/features/token-and-cost-tracking). Missing usage or cost stays unknown. Questions, replies, history, filters, tool arguments, trip details and credentials stay out of trace data.
+
+The server closes the chat stream before exporting. A failed export logs a generic warning and never retries the chat. [Replay the checks](docs/demo-checks.md#inspect-a-search-turn) without external services.
+
 ## Try a search
 
 1. Search for **Bali** for one traveler. Set **Travel window** to 1–31 January 2027, close the picker and enter **1000** under **Max budget (€)**. The cheapest departure costs €879.

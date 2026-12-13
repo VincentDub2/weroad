@@ -26,6 +26,7 @@ const turnSchema = z.object({
 });
 
 const savedSession = z.object({
+  sessionId: z.uuidv4().optional(),
   filters: currentSearchSchema,
   activityChecks: activityChecksSchema.default([]),
   turns: z.array(turnSchema),
@@ -35,6 +36,16 @@ const savedSession = z.object({
 });
 
 type Session = z.infer<typeof savedSession> & { results?: TripResult[]; exclusions?: Exclusions };
+
+function newSessionId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  // HTTP previews still have getRandomValues. Set the UUID v4 version and variant bits.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 export function freshSession(filters: CurrentSearch): Session {
   return { filters, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
@@ -61,9 +72,9 @@ export function useSearchSession(initial: CurrentSearch) {
   function save(next: Session) {
     current.current = next;
     setSession(next);
-    const { filters, activityChecks, turns, draft, open, streaming } = next;
+    const { sessionId, filters, activityChecks, turns, draft, open, streaming } = next;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify({ filters, activityChecks, turns, draft, open, streaming }));
+      sessionStorage.setItem(storageKey, JSON.stringify({ sessionId, filters, activityChecks, turns, draft, open, streaming }));
     } catch {
       // The current page still works when browser storage is unavailable.
     }
@@ -130,15 +141,17 @@ export function useSearchSession(initial: CurrentSearch) {
     const snapshot = current.current;
     const controller = new AbortController();
     active.current = controller;
+    const sessionId = snapshot.sessionId ?? newSessionId();
     startedAt.current = performance.now();
     save({
       ...snapshot,
+      sessionId,
       draft: "",
       streaming: true,
       turns: [...snapshot.turns, { question, answer: "", sources: [], tools: [] }],
     });
     const history = snapshot.turns.slice(-8).map(({ question, answer }) => ({ question, answer: answer.slice(0, 4000) }));
-    return { controller, history, currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
+    return { controller, sessionId, history, currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
   }
 
   function receive(controller: AbortController, event: ChatEvent) {

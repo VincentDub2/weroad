@@ -140,6 +140,16 @@ async function journey(page, enabled) {
 }
 
 async function inspection(page) {
+  // Plain HTTP previews on a LAN lack the secure-context UUID helper.
+  if (page.viewportSize().width === 390) {
+    await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }));
+  }
+  const sessions = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/chat")) {
+      sessions.push(request.postDataJSON().sessionId);
+    }
+  });
   await page.goto(url);
   const button = name => page.getByRole("button", { name });
   const panel = page.getByRole("region", { name: "Search inspection" });
@@ -204,6 +214,8 @@ async function inspection(page) {
   await expect(panel).toContainText("Interrupted");
   await expect(panel).toContainText("Unchanged");
   await expect(panel).not.toContainText(/private|password/);
+  assert.match(sessions[0], /^[a-f0-9-]{36}$/);
+  assert.deepEqual(sessions, Array(3).fill(sessions[0]));
   await button("Reset").click();
   await button("Refine your search in chat").click();
   await toggle.click();
@@ -212,6 +224,11 @@ async function inspection(page) {
   await expect(panel).not.toContainText(/Bearer|fake-credential/);
   await expect(panel).not.toContainText("searchTrips");
   await expect(panel.getByRole("link")).toHaveCount(0);
+  await chat.fill(mixed.question);
+  await button("Send question").click();
+  await expect(page.getByRole("log")).toContainText("International flights");
+  assert.match(sessions[3], /^[a-f0-9-]{36}$/);
+  assert.notEqual(sessions[3], sessions[0]);
 }
 
 async function availability(page) {
@@ -251,6 +268,7 @@ async function check(browser, baseURL, enabled) {
       AI_GATEWAY_API_KEY: enabled ? "local-fixture" : "",
       AI_GATEWAY_BASE_URL: baseURL,
       AI_GATEWAY_MODEL: "fixture",
+      LANGFUSE_SECRET_KEY: "",
       CHAT_MAX_MODEL_CALLS: "", CHAT_MAX_TOOL_CALLS: "", CHAT_MAX_ELAPSED_MS: "",
     },
     stdio: ["ignore", "pipe", "inherit"],

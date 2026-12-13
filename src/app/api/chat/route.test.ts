@@ -14,7 +14,7 @@ function request() {
 
 function configureGateway(t: TestContext, key: string) {
   const original = process.env;
-  process.env = { ...original, AI_GATEWAY_API_KEY: key, AI_GATEWAY_BASE_URL: "https://fixture.invalid/v1" };
+  process.env = { ...original, LANGFUSE_SECRET_KEY: "", AI_GATEWAY_API_KEY: key, AI_GATEWAY_BASE_URL: "https://fixture.invalid/v1" };
   t.after(() => { process.env = original; });
 }
 
@@ -64,10 +64,13 @@ const january = {
 
 const february = { from: "2027-02-01", to: "2027-02-28" };
 
-function searchRequest(question: string, currentSearch: CurrentSearch = january, history?: { question: string; answer: string }[]) {
+function searchRequest(
+  question: string, currentSearch: CurrentSearch = january,
+  history?: { question: string; answer: string }[], sessionId?: string,
+) {
   return new Request("http://localhost/api/chat", {
     method: "POST",
-    body: JSON.stringify({ question, currentSearch, history }),
+    body: JSON.stringify({ question, currentSearch, history, sessionId }),
   });
 }
 
@@ -294,4 +297,135 @@ test("zero-result exploration and application count only the exact search exclus
     assert.deepEqual(event.exclusions, { query: 490, closed: 5, dates: 4, budget: 1 });
   }
   assert.equal(events.filter(event => event.type === "search_updated").length, 1);
+});
+
+function readSpans(body: string) {
+  return JSON.parse(body).resourceSpans[0].scopeSpans[0].spans;
+}
+
+const langfuse = {
+  LANGFUSE_PUBLIC_KEY: "public-fixture",
+  LANGFUSE_SECRET_KEY: "secret-fixture",
+  LANGFUSE_BASE_URL: "https://traces.invalid",
+  LANGFUSE_PROJECT_ID: "demo",
+};
+
+test("a private turn links to its trace with model usage and timed tools only", async t => {
+  configureGateway(t, "gateway-fixture");
+  Object.assign(process.env, langfuse, { AI_GATEWAY_MODEL: "demo-model" });
+  const sessionId = crypto.randomUUID();
+  const gateway = simulatedGateway((_, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
+    : [{ role: "assistant", content: "[FAQ 1] International flights are not included." }]);
+  const exports: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    if (String(input) === "https://traces.invalid/api/public/otel/v1/traces") {
+      exports.push(String(init.body));
+      return Response.json({});
+    }
+    const response = await gateway.fetch(input, init);
+    if (!JSON.parse(String(init.body)).stream_options?.include_usage) return response;
+    const usage = { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50, cost: 0.001 };
+    const body = (await response.text()).replace("data: [DONE]", 'data: ' + JSON.stringify({ choices: [], usage }) + '\n\ndata: [DONE]');
+    return new Response(body, { headers: response.headers });
+  });
+  const turnRequest = searchRequest("Are flights included? traveler@example.org", january, [], sessionId);
+  const events = await readEvents(await POST(turnRequest));
+  assert.equal(events.at(-1)?.type, "done");
+  assert.equal(exports.length, 1);
+  assert.doesNotMatch(exports[0], /traveler|flights|Bali|2027-01|fixture|Bearer/i);
+  const spans = readSpans(exports[0]);
+  const [turn, first, tool, last] = spans;
+  assert.equal(spans.length, 4);
+  assert.equal(tool.name, "searchFaqs");
+  assert.match(turn.traceId, /^[0-9a-f]{32}$/);
+  for (const span of spans) {
+    assert.equal(span.traceId, turn.traceId);
+    if (span !== turn) assert.equal(span.parentSpanId, turn.spanId);
+    assert.ok(BigInt(span.endTimeUnixNano) >= BigInt(span.startTimeUnixNano));
+    const attrs = Object.fromEntries(span.attributes.map(({ key, value }: { key: string; value: { stringValue: string } }) => [key, value.stringValue]));
+    assert.equal(attrs["session.id"], sessionId);
+    if (span === tool) {
+      assert.equal(attrs["langfuse.observation.type"], "tool");
+      const result = events.find(event => event.type === "tool_result");
+      assert.ok(result);
+      assert.deepEqual(JSON.parse(attrs["langfuse.observation.output"]), { count: result.count, durationMs: result.durationMs });
+    }
+    if (span === first || span === last) {
+      assert.equal(attrs["langfuse.observation.type"], "generation");
+      assert.equal(attrs["langfuse.observation.model.name"], "demo-model");
+      assert.deepEqual(JSON.parse(attrs["langfuse.observation.usage_details"]), { input: 40, output: 10, total: 50 });
+      assert.deepEqual(JSON.parse(attrs["langfuse.observation.cost_details"]), { total: 0.001 });
+    }
+  }
+  assert.deepEqual(events.find(event => event.type === "trace"), {
+    type: "trace", url: "https://traces.invalid/project/demo/traces/" + turn.traceId,
+  });
+  assert.doesNotMatch(JSON.stringify(events), /fixture/);
+});
+
+test("a search and follow-up apply once each with tracing disabled, stalled or failing", { timeout: 5000 }, async t => {
+  configureGateway(t, "gateway-fixture");
+  const sessionId = crypto.randomUUID();
+  const gateway = simulatedGateway((_, call) => {
+    switch ((call - 1) % 4) {
+      case 0: return [{ role: "assistant", tool_calls: [
+        tripCall("updateSearchFilters", { changes: february }),
+        faqCall("Are flights included?", null, 1),
+      ] }];
+      case 1: return [{ role: "assistant", content: "[FAQ 1] Flights are not included." }];
+      case 2: return [{ role: "assistant", tool_calls: [
+        tripCall("searchTrips", { budgetEur: 800 }),
+        tripCall("getTripDetails", { tripId: 15 }, 1),
+        tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 2),
+      ] }];
+      default: return [{ role: "assistant", content: "No matches under €800." }];
+    }
+  });
+  const pending = Promise.withResolvers<Response>();
+  const requests: string[] = [];
+  const warnings = t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    if (!String(input).startsWith("https://traces.invalid/")) return gateway.fetch(input, init);
+    requests.push(String(init.body));
+    if (requests.length === 1) return pending.promise;
+    throw new Error("private export failure");
+  });
+
+  async function search() {
+    const history: { question: string; answer: string }[] = [];
+    let currentSearch: CurrentSearch = january;
+    const turns = [];
+    for (const question of ["Change to February. Are flights included?", "Lower my budget to €800."]) {
+      const events = await readEvents(await POST(searchRequest(question, currentSearch, history, sessionId)));
+      assert.equal(events.at(-1)?.type, "done");
+      const updates = events.filter(event => event.type === "search_updated");
+      assert.equal(updates.length, 1);
+      currentSearch = updates[0].filters;
+      history.push({ question, answer: events.filter(event => event.type === "text_delta").map(event => event.text).join("") });
+      turns.push(events.map(event => event.type === "tool_result" ? { ...event, durationMs: 0 } : event));
+    }
+    assert.deepEqual(currentSearch, { ...january, ...february, budgetEur: 800 });
+    return turns;
+  }
+
+  const baseline = await search();
+  assert.equal(requests.length, 0);
+  Object.assign(process.env, langfuse, { LANGFUSE_PROJECT_ID: "" });
+  assert.deepEqual(await search(), baseline);
+  pending.resolve(new Response("private response", { status: 503 }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(gateway.calls(), 8);
+  assert.equal(requests.length, 2);
+  assert.equal(warnings.mock.callCount(), 2);
+  assert.doesNotMatch(JSON.stringify(warnings.mock.calls.map(call => call.arguments)), /private/);
+  const traces = requests.map(body => readSpans(body)[0].traceId);
+  assert.notEqual(traces[0], traces[1]);
+  for (const body of requests) {
+    assert.ok(body.includes(sessionId));
+    assert.doesNotMatch(body, /cost_details|usage_details|Bali|flights|February|budgetEur/);
+  }
+  for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs"]) {
+    assert.ok(requests.some(body => body.includes(tool)));
+  }
 });
