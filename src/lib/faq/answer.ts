@@ -9,21 +9,40 @@ export function faqAnswer(
   question: string,
   articles: ReadonlyMap<number, Faq>,
   emit: (event: ChatEvent) => void,
+  tripContext?: () => { faqRequested: boolean; tripRequested: boolean },
 ) {
   const sources = new Set<Faq>();
   let pending = "";
   let hasAnswer = false;
+  let tripReply = false;
 
   function write(text: string) {
     pending += text;
-    // Wait for a retrieved source before showing any model-generated text.
-    if (!sources.size) {
+    if (!sources.size && !tripReply) {
       const first = pending.match(/^\s*\[FAQ (\d+)\]\s*/i);
-      if (!first) return;
-      const article = articles.get(Number(first[1]));
-      if (!article) return;
-      sources.add(article);
-      pending = pending.slice(first[0].length);
+      const article = first && articles.get(Number(first[1]));
+      if (article && first) {
+        sources.add(article);
+        pending = pending.slice(first[0].length);
+      } else {
+        const scope = tripContext?.();
+        if (!scope) return;
+        const unavailable = pending.match(/^\s*\[FAQ unavailable\]\s*/i);
+        const clarification = pending.match(/^\s*\[TRIP\]\s*/i);
+        if (scope.tripRequested && scope.faqRequested && unavailable) {
+          tripReply = true;
+          pending = pending.slice(unavailable[0].length);
+          emit({ type: "text_delta", text: "I couldn’t verify the FAQ answer. " });
+          hasAnswer = true;
+        } else if (!scope.faqRequested && (clarification || (
+          scope.tripRequested && !pending.trimStart().startsWith("[")
+        ))) {
+          tripReply = true;
+          if (clarification) pending = pending.slice(clarification[0].length);
+        } else {
+          return;
+        }
+      }
     }
 
     // The model can cite additional articles. A token can end mid-marker.

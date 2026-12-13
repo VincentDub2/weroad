@@ -1,10 +1,9 @@
 import Image from "next/image";
-import type { ReactNode } from "react";
 import { CatalogBrowser } from "./catalog-browser";
 import { referenceDate, trips } from "./sample-catalog";
 import "./catalog.css";
 
-export function Catalog({ chat }: { chat?: ReactNode }) {
+export function Catalog() {
   return (
     <div className="catalog">
       <header className="catalog-header">
@@ -13,7 +12,6 @@ export function Catalog({ chat }: { chat?: ReactNode }) {
             <span className="catalog-brand">WeRoad</span>
             <span className="catalog-product">Trip finder</span>
           </div>
-          {chat}
         </div>
       </header>
       <main className="catalog-width catalog-main">

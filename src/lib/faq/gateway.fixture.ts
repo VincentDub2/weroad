@@ -4,7 +4,12 @@ type Delta = Record<string, unknown>;
 export function simulatedGateway(reply: (request: ModelRequest, call: number) => Delta[]) {
   let calls = 0;
   const fetch: typeof globalThis.fetch = async (_input, init) => {
-    const deltas = reply(JSON.parse(String(init?.body)) as ModelRequest, ++calls);
+    const request = JSON.parse(String(init?.body));
+    const messages = request.messages.map(({ role, content }: {
+      role: string;
+      content: string | { text?: string }[];
+    }) => ({ role, content: Array.isArray(content) ? content.map((part) => part.text).join("") : content }));
+    const deltas = reply({ messages }, ++calls);
     const body = deltas.map((delta, index) => `data: ${JSON.stringify({
       id: `fixture-${calls}`,
       object: "chat.completion.chunk",
