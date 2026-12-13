@@ -1,7 +1,7 @@
 "use client";
 
 import { format, parseISO } from "date-fns";
-import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Columns2, Info, SlidersHorizontal, UsersRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FaqChat } from "@/components/faq-chat";
 import { Button } from "@/components/ui/button";
@@ -187,14 +187,60 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
   const chat = useSearchSession(initial);
   const { session, update, reset } = chat;
   const { filters } = session;
+  const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [comparisonFiltersOpen, setComparisonFiltersOpen] = useState(false);
+  const comparing = session.open && comparisonOpen;
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<{ tripId: number; filters: CurrentSearch }>();
   const search = useMemo(() => createTripSearch(trips), [trips]);
   const results = useMemo(() => session.results ?? search(filters), [filters, search, session.results]);
   const openTrip = opened?.filters === filters && results.find((trip) => trip.id === opened.tripId);
 
+  const alternatives = (
+    <SearchAlternatives key={JSON.stringify(filters)} filters={filters} search={search} update={update} />
+  );
+
+  function showComparison(open: boolean) {
+    setComparisonOpen(open);
+    setComparisonFiltersOpen(false);
+    requestAnimationFrame(() => (open ? backButton : compareButton).current?.focus());
+  }
+
+  function renderCards(matches: TripResult[]) {
+    return matches.map((trip) => (
+      <TripCard key={trip.id} trip={trip} filters={filters} onOpen={() => setOpened({ tripId: trip.id, filters })} />
+    ));
+  }
+
   return (
-    <>
-      <section className="catalog-controls" aria-label="Search trips">
+    <div
+      className="catalog-workspace"
+      data-chat-open={session.open}
+      data-comparing={comparing}
+      data-comparison-filters-open={comparisonFiltersOpen}
+    >
+      {comparing && (
+        <header className="catalog-comparison-header">
+          <h2 id="comparison-title">Trip comparison</h2>
+          <div className="catalog-comparison-actions">
+            <Button ref={backButton} type="button" variant="outline" className="cursor-pointer" onClick={() => showComparison(false)}>
+              <ArrowLeft aria-hidden="true" /> Back to chat
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="catalog-comparison-filters cursor-pointer"
+              aria-expanded={comparisonFiltersOpen}
+              aria-controls="catalog-filters"
+              onClick={() => setComparisonFiltersOpen(!comparisonFiltersOpen)}
+            >
+              <SlidersHorizontal aria-hidden="true" /> {comparisonFiltersOpen ? "Hide filters" : "Edit filters"}
+            </Button>
+          </div>
+        </header>
+      )}
+      <section id="catalog-filters" className="catalog-controls" aria-label="Search trips">
         <SearchControls filters={filters} update={update} />
         <div className="catalog-control-fields">
           <div className="catalog-simulation">
@@ -203,27 +249,45 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
           </div>
           <ReferenceDatePicker value={filters.referenceDate} onChange={(referenceDate) => update({ referenceDate })} />
         </div>
-      </section>
-      <div className="catalog-search-layout" data-chat-open={session.open}>
-        <FaqChat chat={chat} />
-      <section className="catalog-results" aria-labelledby="catalog-results-title">
-        <div className="catalog-results-heading">
-          <h2 id="catalog-results-title">Available trips</h2>
-          <p role="status">{results.length} of {trips.length} trips</p>
-          <RankingControls filters={filters} update={update} reset={reset} />
-        </div>
-        {results.length ? (
-          <div className="catalog-grid">
-            {results.map((trip) => (
-              <TripCard key={trip.id} trip={trip} filters={filters} onOpen={() => setOpened({ tripId: trip.id, filters })} />
-            ))}
-          </div>
-        ) : (
-          <SearchAlternatives key={JSON.stringify(filters)} filters={filters} search={search} update={update} />
+        {session.open && (
+          <RankingControls filters={filters} update={update} reset={() => {
+            setComparisonOpen(false);
+            reset();
+          }} />
         )}
       </section>
-      </div>
+      <FaqChat chat={chat} onClose={() => setComparisonOpen(false)}>
+        {!comparing && (
+          <section aria-labelledby="inline-results-title">
+            <div className="catalog-inline-heading">
+              <h3 id="inline-results-title">Current search matches</h3>
+              <Button ref={compareButton} type="button" variant="outline" className="cursor-pointer" onClick={() => showComparison(true)}>
+                <Columns2 aria-hidden="true" /> Compare trips
+              </Button>
+            </div>
+            {results.length ? (
+              <div className="catalog-inline-cards">{renderCards(results.slice(0, 3))}</div>
+            ) : alternatives}
+          </section>
+        )}
+      </FaqChat>
+      {(!session.open || comparing) && (
+        <section
+          className="catalog-results"
+          aria-labelledby={comparing ? "comparison-title" : "catalog-results-title"}
+          tabIndex={comparing ? 0 : undefined}
+        >
+          <div className="catalog-results-heading">
+            {!comparing && <h2 id="catalog-results-title">Available trips</h2>}
+            <p role="status">{results.length} of {trips.length} trips</p>
+            {!session.open && <RankingControls filters={filters} update={update} reset={reset} />}
+          </div>
+          {results.length ? (
+            <div className="catalog-grid">{renderCards(results)}</div>
+          ) : alternatives}
+        </section>
+      )}
       {openTrip && <DeparturePicker trip={openTrip} close={() => setOpened(undefined)} />}
-    </>
+    </div>
   );
 }

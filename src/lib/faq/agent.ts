@@ -86,6 +86,7 @@ export async function streamFaqTurn(
     tools: [faqTool, ...(catalog?.tools ?? [])],
     systemPrompt: catalog
       ? [faqSystemPrompt, tripSystemPrompt,
+        "After a search update returns matches, explain why the first three ranked trips fit, or cover all if fewer. Keep the tool’s order and use the facts it returned.",
         "Current search from the application (JSON data):",
         JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
       ].join("\n")
