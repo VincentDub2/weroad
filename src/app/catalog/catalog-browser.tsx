@@ -2,11 +2,13 @@
 
 import { format, parseISO } from "date-fns";
 import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { browseTrips, type BrowsableTrip, type BrowseTrip, type Departure } from "./browse";
+import type { BrowsableTrip, BrowseTrip, Departure } from "./browse";
+import { createTripSearch, type CurrentSearch, type TripResult } from "./current-search";
+import { RankingControls, SearchControls } from "./search-controls";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const euro = new Intl.NumberFormat("en-IE", {
@@ -32,7 +34,13 @@ function seats(departure: Departure) {
   return `${departure.seatsLeft} ${departure.seatsLeft === 1 ? "seat" : "seats"} left`;
 }
 
-function TripCard({ trip, onOpen }: { trip: BrowsableTrip; onOpen: () => void }) {
+function TripCard({ trip, onOpen, filters }: {
+  trip: TripResult;
+  onOpen: () => void;
+  filters: CurrentSearch;
+}) {
+  const [excerpt] = trip.excerpts;
+  const showExcerpt = excerpt && excerpt.text !== trip.title && excerpt.text !== trip.destinationLabel;
   const departure = trip.featuredDeparture;
 
   return (
@@ -42,13 +50,18 @@ function TripCard({ trip, onOpen }: { trip: BrowsableTrip; onOpen: () => void })
         <span>{trip.numberOfDays} days</span>
       </div>
       <h3>{trip.title}</h3>
-      <p className="catalog-description">{trip.shortDescription}</p>
+      {showExcerpt ? (
+        <p className="catalog-excerpt"><strong>{excerpt.source}</strong> · {excerpt.text}</p>
+      ) : (
+        <p className="catalog-description">{trip.shortDescription}</p>
+      )}
+      {filters.mood && <p className="catalog-mood">{filters.mood} · {trip.moods[filters.mood]}/100</p>}
       <div className="catalog-featured">
         <p><CalendarDays size={16} aria-hidden="true" /> {dates(departure)}</p>
         <p><UsersRound size={16} aria-hidden="true" /> {seats(departure)}</p>
       </div>
       <div className="catalog-card-footer">
-        <p>From <strong>{euro.format(departure.priceEur)}</strong><small>per person</small></p>
+        <p>{filters.feature === "earliest" ? "Earliest" : "From"} <strong>{euro.format(departure.priceEur)}</strong><small>per person</small></p>
         <button type="button" onClick={onOpen} aria-label={`View departures for ${trip.title}`}>
           View departures <ChevronRight size={16} aria-hidden="true" />
         </button>
@@ -167,54 +180,48 @@ function ReferenceDatePicker({ value, onChange }: { value: string; onChange: (da
 }
 
 export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; initialDate: string }) {
-  const [travelers, setTravelers] = useState("1");
-  const [referenceDate, setReferenceDate] = useState(initialDate);
+  const initial: CurrentSearch = { partySize: 1, referenceDate: initialDate };
+  const [filters, setFilters] = useState(initial);
   const [openTrip, setOpenTrip] = useState<BrowsableTrip>();
-  const partySize = Math.max(1, Math.floor(Number(travelers)));
-  const results = browseTrips(trips, { partySize, referenceDate });
+  const search = useMemo(() => createTripSearch(trips), [trips]);
+  const results = search(filters);
+
+  function update(changes: Partial<CurrentSearch>) {
+    setFilters(current => ({ ...current, ...changes }));
+  }
+
+  function reset() {
+    setFilters(initial);
+  }
 
   return (
     <>
-      <div className="catalog-controls">
-        <div className="catalog-simulation">
-          <Info size={19} aria-hidden="true" />
-          <p>Prices and availability are simulated.</p>
-        </div>
+      <section className="catalog-controls" aria-label="Search trips">
+        <SearchControls filters={filters} update={update} />
         <div className="catalog-control-fields">
-          <label>
-            Travelers
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={travelers}
-              onChange={(event) => setTravelers(event.currentTarget.value)}
-              onBlur={() => setTravelers(String(partySize))}
-            />
-          </label>
-          <ReferenceDatePicker value={referenceDate} onChange={setReferenceDate} />
+          <div className="catalog-simulation">
+            <Info size={17} aria-hidden="true" />
+            <p>Prices and availability are simulated.</p>
+          </div>
+          <ReferenceDatePicker value={filters.referenceDate} onChange={(referenceDate) => update({ referenceDate })} />
         </div>
-      </div>
+      </section>
       <section className="catalog-results" aria-labelledby="catalog-results-title">
         <div className="catalog-results-heading">
           <h2 id="catalog-results-title">Available trips</h2>
           <p role="status">{results.length} of {trips.length} trips</p>
+          <RankingControls filters={filters} update={update} reset={reset} />
         </div>
         {results.length ? (
           <div className="catalog-grid">
             {results.map((trip) => (
-              <TripCard key={trip.id} trip={trip} onOpen={() => setOpenTrip(trip)} />
+              <TripCard key={trip.id} trip={trip} filters={filters} onOpen={() => setOpenTrip(trip)} />
             ))}
           </div>
         ) : (
           <div className="catalog-empty">
-            <h3>No departures for this party and reference date</h3>
-            <button type="button" onClick={() => {
-              setTravelers("1");
-              setReferenceDate(initialDate);
-            }}>
-              Reset browse filters
-            </button>
+            <h3>No trips match your search</h3>
+            <p>Try different dates, a wider budget or another search term.</p>
           </div>
         )}
       </section>

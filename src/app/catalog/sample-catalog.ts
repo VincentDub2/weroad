@@ -6,6 +6,10 @@ export const referenceDate = sample.exportedAt;
 export const trips: BrowseTrip[] = sample.travels.map((trip) => ({
   id: trip.id,
   title: trip.title,
+  destination: trip.destination,
+  description: trip.description,
+  itinerary: trip.itinerary,
+  moods: trip.moods,
   destinationLabel: trip.destinationLabel,
   url: trip.url,
   shortDescription: trip.shortDescription ?? trip.description,
