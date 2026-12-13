@@ -16,6 +16,10 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Project requirements
+
+Whenever you're unsure about the project requirements, consult the [original hiring brief](docs/project-requirements.md) before making an implementation decision.
+
 ## Agent skills
 
 ### Issue tracker
