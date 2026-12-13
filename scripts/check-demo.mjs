@@ -166,6 +166,11 @@ async function journey(page, enabled) {
     await expect(cards).toHaveCount(2);
     await expect(log).toContainText("€129 over");
     await expect(log).not.toContainText(/15-7|€829|7–14 Jan/);
+    // A click alone would let Playwright scroll an offscreen navbar back into view.
+    await log.evaluate(el => el.lastElementChild.scrollIntoView({ block: "end" }));
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(button("Back to search")).toBeInViewport({ ratio: 1 });
+    await expect(chat).toBeInViewport({ ratio: 1 });
     await button("Back to search").click();
     await expect(budget).toHaveValue("800");
     await page.getByRole("spinbutton", { name: "Travelers" }).fill("9");
