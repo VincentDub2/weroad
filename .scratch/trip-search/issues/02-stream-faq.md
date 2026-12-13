@@ -33,3 +33,7 @@ Implemented and verified on 13 December 2026.
 - A later `npm run test:live` passed using `alibaba/qwen4-35b-a3b`. The final run called `searchFaqs`, streamed 29 text chunks explaining that international flights are excluded and returned the [matching FAQ](https://weroadsupport-travel.zendesk.com/hc/en-gb/articles/9841189586194-Are-flights-included). The live production browser check also passed and retained the party size after closing chat.
 
 To run chat locally, set `AI_GATEWAY_API_KEY` in the project’s ignored `.env.local` and restart the app. Override the gateway and model with `AI_GATEWAY_BASE_URL` and `AI_GATEWAY_MODEL`. The optional limits are `CHAT_MAX_MODEL_CALLS`, `CHAT_MAX_TOOL_CALLS` and `CHAT_MAX_ELAPSED_MS`. Run `npm test` for offline checks. The separate live check uses gateway credits.
+
+### [Ticket 19](19-native-execution-middleware.md) follow-up
+
+Native LangChain limits replace the original first-limit stopping rule. A turn can use the remaining model or tool budget independently. Earlier successful actions survive an interruption.

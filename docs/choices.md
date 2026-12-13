@@ -12,7 +12,7 @@ A trip can have a cheap departure and a different departure inside the travel wi
 
 Next.js and TypeScript let the page and server reuse the same search rules. Manual edits run locally. A single LangChain agent chooses among [trip search, details, filter updates and card selection](../src/lib/faq/trip-tools.ts) and [FAQ lookup](../src/lib/faq/agent.ts). That lets it handle “Change to February. Are flights included?” in one turn.
 
-Search and chat share one current search. Only a validated update changes filters from chat. The [streaming decision](adr/0001-stream-search-updates.md) applies filters and results together, even if the remaining reply fails. [Session storage](../src/app/catalog/search-session-storage.ts) preserves the conversation, filters and evidence across same-tab refreshes. The current filters take precedence over earlier messages, so a manually cleared budget stays cleared.
+Search and chat share one current search. Only a validated update changes filters from chat. The [streaming decision](adr/0001-stream-search-updates.md) applies filters and results together, even if the remaining reply fails. [Session storage](../src/app/catalog/search-session-storage.ts) preserves visible turns, filters and evidence across same-tab refreshes. The [server-side thread](../README.md#conversation-memory-and-new-chat) provides model history across requests. The current filters take precedence over earlier messages, so a manually cleared budget stays cleared.
 
 The agent can explore January and February for Bali, then select the January result by its search reference. Only `showTrips` adds cards to a reply. This can add a model call, but keeps internal searches out of the conversation. The existing React hook saves compact snapshots with each reply and batches writes for typed drafts and streamed text.
 
@@ -26,7 +26,7 @@ Across [40 offline trials](local-evaluations.md), initial queries retrieved 29 o
 
 ## Measure model cost and latency
 
-Qwen4 35B A3B through Vercel AI Gateway supports streaming and tool calls in the [live FAQ check](demo-checks.md). The configurable gateway lets reviewers compare models against identical scenarios. Each turn stops at the first configured call or elapsed-time limit. Those limits bound a single interaction and leave aggregate spend uncapped.
+Qwen4 35B A3B through Vercel AI Gateway supports streaming and tool calls in the [live FAQ check](demo-checks.md). The configurable gateway lets reviewers compare models against identical scenarios. [Ticket 19](../.scratch/trip-search/issues/19-native-execution-middleware.md) uses LangChain’s independent per-run model and tool limits. Exceeding either interrupts the reply. A shared deadline covers the whole turn. A single client retry can recover a temporary request failure before streaming starts. The [limits](../README.md#run-locally) bound each interaction and leave aggregate spend uncapped.
 
 The [runner](../src/evals/runner.ts) reports elapsed time and token usage when available. It estimates cost from separate input and output rates per million tokens. A scripted run measures local execution. Live latency and cost need repeated provider trials, including retries, failures and timeouts.
 

@@ -31,19 +31,16 @@ export const toolResultSchema = z.object({
   exclusions: z.partialRecord(z.enum(exclusionReasons), z.int().nonnegative()).optional(),
   candidates: z.boolean().optional(),
   rejected: z.boolean().optional(),
-  recovered: z.boolean().optional(),
 });
 
 export type ToolResult = z.infer<typeof toolResultSchema>;
 
-// Keep server diagnostics separate from the event serialized for the browser.
-export type ToolDetails = { input: unknown; output: unknown };
-export type EmitChatEvent = (event: ChatEvent, details?: ToolDetails) => void;
+export type EmitChatEvent = (event: ChatEvent) => void;
 
-export function timeTool(tool: ToolResult["tool"], emit: EmitChatEvent, input: unknown) {
+export function timeTool(tool: ToolResult["tool"], emit: EmitChatEvent) {
   const started = performance.now();
   function report<T>(count: number, output: T, summary: Omit<ToolResult, "type" | "tool" | "count" | "durationMs"> = {}) {
-    emit({ type: "tool_result", tool, count, durationMs: performance.now() - started, ...summary }, { input, output });
+    emit({ type: "tool_result", tool, count, durationMs: performance.now() - started, ...summary });
     return output;
   }
   function reject(error: string) {

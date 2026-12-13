@@ -75,40 +75,47 @@ test("rejects a different destination even when the model asks for it", async ()
   assertGap(events);
 });
 
-test("stops after the model call limit without starting another action", async () => {
-  const fixture = simulatedModel((_request, call) => [{ role: "assistant", tool_calls: [faqCall("Are flights included?", null, call)] }]);
-  const events = await run("Are flights included?", {
-    ...fixture,
-    limits: { modelCalls: 2, toolCalls: 20, elapsedMs: 60_000 },
-  });
-  assert.equal(fixture.calls(), 2);
-  assert.equal(events.filter((event) => event.type === "tool_result").length, 1);
+test("the tenth generation can run its tool before the model limit stops the loop", async () => {
+  const fixture = simulatedModel((_request, call) => [{
+    role: "assistant", tool_calls: [{ ...faqCall("Are flights included?"), id: "call-" + call }],
+  }]);
+  const events = await run("Are flights included?", fixture);
+  assert.equal(fixture.calls(), 10);
+  assert.equal(events.filter(event => event.type === "tool_result").length, 10);
   assert.deepEqual(events.at(-1), { type: "interrupted", reason: "model_calls" });
 });
 
-test("stops at the tool call limit even when the model requests a batch", async () => {
+test("rejects a whole batch that exceeds the remaining tool budget", async () => {
   const fixture = simulatedModel(() => [{
     role: "assistant",
-    tool_calls: [0, 1, 2].map((index) => faqCall("Are flights included?", null, index)),
+    tool_calls: [0, 1, 2].map(index => faqCall("Are flights included?", null, index)),
   }]);
   const events = await run("Are flights included?", {
-    ...fixture,
-    limits: { modelCalls: 10, toolCalls: 2, elapsedMs: 60_000 },
+    ...fixture, limits: { modelCalls: 10, toolCalls: 2, elapsedMs: 60_000 },
   });
   assert.equal(fixture.calls(), 1);
-  assert.equal(events.filter((event) => event.type === "tool_result").length, 2);
-  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "tool_calls" });
+  assert.deepEqual(events, [{ type: "interrupted", reason: "tool_calls" }]);
 });
 
-test("starts no further calls after the elapsed limit", async () => {
-  let now = 0;
+test("the model can answer after using its last permitted tool", async () => {
+  const fixture = simulatedModel((_, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
+    : [{ role: "assistant", content: "[FAQ 1] Flights are not included." }]);
+  const events = await run("Are flights included?", {
+    ...fixture, limits: { modelCalls: 2, toolCalls: 1, elapsedMs: 60_000 },
+  });
+  assert.equal(fixture.calls(), 2);
+  assert.equal(events.at(-1)?.type, "done");
+  assert.ok(events.some(e => e.type === "text_delta" && e.text.includes("Flights")));
+});
+
+test("a cancelled turn starts no tools and emits no provider failure", async () => {
+  const controller = new AbortController();
   const fixture = simulatedModel(() => {
-    now = 60_000;
+    controller.abort();
     return [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }];
   });
-  const events = await run("Are flights included?", { ...fixture, now: () => now });
-  assert.equal(fixture.calls(), 1);
-  assert.deepEqual(events, [{ type: "interrupted", reason: "elapsed" }]);
+  assert.deepEqual(await run("Are flights included?", { ...fixture, signal: controller.signal }), []);
 });
 
 test("uses the retrieved exact-question article when the model omits its citation", async () => {

@@ -1,9 +1,10 @@
+import { MemorySaver } from "@langchain/langgraph";
 import { createHash } from "node:crypto";
 import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
-import { applySearchUpdate, chatHistory, editSearch, freshSession } from "@/app/catalog/search-session";
+import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
 import { findActivityCandidates } from "@/lib/faq/activity-evidence";
 import { defaultLimits } from "@/lib/faq/agent";
 import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
@@ -24,7 +25,6 @@ type Turn = {
   featured: string[];
   shown?: string[];
   expectedCards?: string[];
-  recoveredCards?: boolean;
   offers: string[];
   limits?: typeof defaultLimits;
   interruption?: string;
@@ -49,16 +49,20 @@ function probe([id, activity, queries]: typeof probes[number]): Trial {
 }
 
 export async function replay({ id, steps }: typeof scenarios[number], options: TrialOptions = {}): Promise<Trial> {
+  let thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
   let session = freshSession({ ...initial });
   const turns: Turn[] = [];
   for (const step of steps) {
     const start = performance.now();
     const previous = session.filters;
-    if (step.reset) session = freshSession({ ...initial });
+    if (step.reset) {
+      session = freshSession({ ...initial });
+      thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
+    }
     if (step.edit) session = editSearch(session, step.edit);
     if (step.seed) session.activityChecks = structuredClone(step.seed);
     const { events, searches, explored, calls, usage, limits, providerError } = await play(step, {
-      filters: session.filters, checks: session.activityChecks, history: chatHistory(session.turns),
+      filters: session.filters, checks: session.activityChecks, thread,
     }, options);
     const interruption = events.find(e => e.type === "interrupted")?.reason;
     const issues: Issue[] = [];
@@ -83,7 +87,6 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
       }
     }
     const shown = events.filter(e => e.type === "trips_shown").map(e => e.recommendations);
-    if (step.question) session.turns.push({ recommendations: shown[0], question: step.question, answer: answer.slice(0, 4000), sources });
     const search = (filters: CurrentSearch) => searchWithActivityChecks(catalog, filters, session.activityChecks);
     const display = searchWithAlternatives(search, session.filters);
     const result = {
@@ -97,7 +100,6 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     turns.push({
       action: step.question ?? (step.reset ? "Reset" : "Manual edit"), ms: elapsed(start),
       filters: session.filters, updates: updates.length, calls, usage, limits: step.question ? limits : undefined, interruption, recall: scores, issues,
-      recoveredCards: events.some(e => e.type === "tool_result" && e.tool === "showTrips" && e.recovered),
       shown: shown.flatMap(group => group.trips.map(t => t.featuredDeparture.id)), expectedCards: step.shown,
       featured: result.exactMatches.map(t => t.featuredDeparture.id).sort(), offers: result.alternatives.map(offerLabel),
     });
@@ -132,7 +134,6 @@ export function summarize(trials: Trial[]) {
       searchState: score(scored.filter(t => t.filters), "state"),
       presentation: score(scored.filter(t => t.expectedCards !== undefined), "presentation"),
     },
-    recoveredDisplays: turns.filter(t => t.recoveredCards).length,
     trials: trials.length, passed: trials.filter(t => !t.skippedSteps && t.turns.every(s => !s.issues.length)).length,
     turns: turns.length, passedTurns: turns.filter(t => !t.issues.length).length,
     skippedSteps: trials.reduce((n, t) => n + t.skippedSteps, 0),

@@ -64,7 +64,11 @@ async function requestState(gateway: Gateway, strategy: Strategy, history: Entry
     const stream = await gateway.model.stream([
       { role: "system", content: prompts[strategy] },
       { role: "user", content: input },
-    ], { signal: AbortSignal.timeout(gateway.limits.elapsedMs), response_format: { type: "json_object" } });
+    ], {
+      maxRetries: 0, // Each strategy gets one attempt per decision in this experiment.
+      signal: AbortSignal.timeout(gateway.limits.elapsedMs),
+      response_format: { type: "json_object" },
+    });
     for await (const chunk of stream) {
       text += chunk.text;
       const tokens = chunk.usage_metadata;

@@ -23,7 +23,7 @@ npm run eval:live -- budget-snorkeling
 npm run --silent eval:live -- all --json > /tmp/weroad-live.json
 ```
 
-Choose one ID from the offline report's unrun list or explicitly request `all`. All 12 live conversations together contain 23 traveler messages. Default limits are 10 model calls, 20 tool calls and 60 seconds per message. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
+Choose one ID from the offline report's unrun list or explicitly request `all`. All 12 live conversations together contain 23 traveler messages. Default limits are 10 logical generations, 20 tool calls and 60 seconds per message. The live chat client can make two HTTP attempts per generation. The report counts logical generations. The separate state comparison keeps its one-attempt rule. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
 
 The report records the configured model, prompt hash, limits, elapsed milliseconds, model calls and token usage. Set both `EVAL_INPUT_USD_PER_MILLION` and `EVAL_OUTPUT_USD_PER_MILLION` to estimate USD from input and output tokens. Missing rates or incomplete usage leave the cost unknown. The estimate excludes any separate fees or discounts.
 
@@ -47,7 +47,7 @@ The CLI and JSON `summary.checks` report three outcomes. Each row counts steps t
 | Search state management | 71/71 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
 | Presentation decisions | 10/10 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
 
-Check `recoveredDisplays` in the summary and `recoveredCards` on each turn to distinguish server recovery from an explicit model call. Presentation scoring measures the cards the traveler received.
+Only a successful agent call to `showTrips` can produce `trips_shown`. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without that call. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
 
 Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, it can show Bali while the current search still requires kayaking. Scripted results check the application and grader. Live runs measure the model’s choices.
 
@@ -64,3 +64,22 @@ Any detected ineligible departure blocks release. The grader checks featured dep
 Each denominator counts expected trip and activity pairs per retrieval task, before applying departure filters. Cooking classes cover all three labeled trips. Snorkeling and kayaking use only the labeled cohort. The same trip may contribute to several scenarios. First-query misses remain visible even when retries recover them. An unrecovered expected passage fails the step.
 
 The offline baseline passed 40 trials and 80 steps with zero detected release blockers. For example, each spelling of snorkeling retrieved one of the two labeled passages initially. Trying both recovered Costa Rica and Thailand. The paraphrase “learn to cook” missed all three classes until the scripted query changed to “cooking class”. Live trials are needed to measure whether a model chooses those retries.
+
+## Conversation memory
+
+On 13 December 2026, the ticket 21 baseline and ticket 22 used the same scripted history with native tools and two live gateway follow-ups per scenario. The first turn showed a January Bali card, recorded a preference for small cooking classes and ruled out Japan. The longer scripts added nine brief turns, either with or without a full itinerary lookup each time. The follow-up changed the search to February and asked for the original price, dates and rejected country. All twelve replies recalled €879, 20–27 January 2027 and Japan.
+
+These are single observations of that first follow-up, measured from agent start to completion before trace export. Input counts include cached tokens from Langfuse. The final two columns cover the entire turn, including any summary. Cache hits, generated reasoning and gateway latency vary.
+
+| Saver | Script | Main model input before → after | Summary input | Seconds before → after | USD before → after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Memory | One turn | 4,145 → 4,225 | 0 | 3.10 → 1.96 | 0.000206 → 0.000236 |
+| Memory | Ten brief turns | 4,445 → 4,519 | 0 | 2.08 → 2.43 | 0.000213 → 0.000271 |
+| Memory | Ten turns with itineraries | 12,129 → 6,077 | 6,996 | 3.10 → 6.24 | 0.001207 → 0.001731 |
+| PostgreSQL | One turn | 4,153 → 4,233 | 0 | 1.74 → 2.35 | 0.000160 → 0.000220 |
+| PostgreSQL | Ten brief turns | 4,441 → 4,513 | 0 | 1.91 → 2.53 | 0.000224 → 0.000255 |
+| PostgreSQL | Ten turns with itineraries | 12,129 → 6,072 | 7,003 | 2.37 → 8.74 | 0.001148 → 0.001983 |
+
+The heavy thread held about 6,200 estimated tokens of message text before counting tool arguments. A 6,000-token trigger compressed it once. The next follow-up used 6,151 and 6,150 input tokens respectively with no additional summary, down from 12,198 and 12,195. The first compression took longer and cost more. The experiment demonstrates a smaller active context, with no guarantee of lower overall cost.
+
+The second question exposed a display issue when a correct recall answer omitted the trip marker. After handling plain replies with card or summary context, a separate production-build check used a 420-token trigger to force repeated compression. Both savers recalled cooking classes and the new February dates. The PostgreSQL run restarted the server between the compressed turn and the last request. The [route tests](../src/app/api/chat/checkpoints.test.ts) exercise cancellation, rejected or empty summaries, recovery, isolated deletion and tool pairing on both backends.

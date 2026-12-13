@@ -21,15 +21,53 @@ Create an untracked `.env.local` at the repository root. Replace the placeholder
 AI_GATEWAY_API_KEY=your_gateway_key_here
 ```
 
-Chat sends questions, recent conversation and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/faq/gateway.ts) accepts these optional overrides.
+Chat sends questions, conversation history and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/faq/gateway.ts) accepts these optional overrides.
 
 | Setting | Default |
 | --- | --- |
 | `AI_GATEWAY_MODEL` | `alibaba/qwen4-35b-a3b` |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
-| `CHAT_MAX_MODEL_CALLS` | 10 per message |
+| `CHAT_MAX_MODEL_CALLS` | 10 logical generations per message |
 | `CHAT_MAX_TOOL_CALLS` | 20 per message |
 | `CHAT_MAX_ELAPSED_MS` | 60000 per message |
+| `CHAT_SUMMARY_TOKENS` | 6000 estimated history tokens, with one third retained |
+
+LangChain limits model generations and tool calls independently. The final permitted generation can request tools, and the model can answer after the last permitted tool. A tool batch that exceeds the remaining budget is rejected in full. Earlier changes and cards remain visible.
+
+`ChatOpenAI` can retry a failed request once while opening the stream. Ten main generations can therefore make up to 20 HTTP attempts, plus any summary calls, all within the same turn deadline. The agent never replays partial replies or retries tool execution automatically.
+
+### Conversation memory and New chat
+
+For local chat, copy [`.env.example`](.env.example) to `.env.local` if you do not have one yet. Set the gateway key and leave both database URLs empty. [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/add-memory) keeps each conversation in a separate thread. Choose the [checkpointer](src/lib/faq/checkpoints.ts) with `CHAT_CHECKPOINTER`.
+
+| Value | Local development | Vercel Preview and Production |
+| --- | --- | --- |
+| `auto` or unset | PostgresSaver with `DATABASE_URL`, otherwise MemorySaver | Requires PostgreSQL |
+| `memory` | MemorySaver even with a database URL | Chat disabled |
+| `postgres` | Requires PostgreSQL | Requires PostgreSQL |
+
+MemorySaver lasts for the current server process. If the process restarts or the browser loses its owner cookie, choose **New chat** to continue with the same search. A configured database failure leaves search available and reports an error in chat.
+
+**New chat** cancels the reply, clears the draft, messages, cards, sources and turn details, and deletes the old thread. It preserves filters, results and activity evidence. **Reset** on the search page also resets the search. If cleanup fails, the new conversation is isolated immediately. Choose **Retry cleanup** to retry only the retired IDs. Closing a tab does not delete database records. Abandoned PostgreSQL threads remain until explicitly removed. Set a retention policy before using real traveler data.
+
+The browser keeps display snapshots in same-tab session storage. Each request sends the new question, a conversation UUID, a continuation flag and the current search with its activity checks. The server combines the UUID with a random HttpOnly browser cookie and the deployment environment. This isolates anonymous browsers. Anyone sharing the same browser session can use the same chat. The checkpoint holds model messages, including tool calls, results and displayed departure IDs. Each turn gets an updated system prompt. Detailed tracing is independent of checkpoint storage and has its own retention policy.
+
+### Long conversations
+
+[LangChain’s summarization middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/built-in#summarization) estimates the size of the thread before each reply generation, including between tool calls. At **6,000 estimated history tokens**, it summarizes older exchanges and keeps about **2,000 recent tokens** together with their tool calls and results. The application adds the current search, verified activities and tool schemas separately. This threshold leaves short chats and ten brief turns alone while catching large itinerary results. It is an estimate, so tool pairs and large messages can exceed the target.
+
+The same gateway model makes a separate billable call without tools. Each summary shares the turn deadline and retry policy. It does not consume a main model or tool call in LangChain 1.6.11. The [guard around the native update](src/lib/faq/summarization.ts) stops the turn if summarization fails or returns empty text. The next request can retry with the previous history intact. The summary can omit details. Current filters and verified activities take priority, and historical prices and availability may have changed.
+
+LangGraph saves the summary with the recent messages in the same thread. The browser keeps the full visible conversation and original cards. Compression shortens the active model context. Older PostgreSQL checkpoints can still contain full exchanges until **New chat** or **Reset** deletes the thread. See the [measured comparison](docs/local-evaluations.md#conversation-memory) for latency and cost.
+
+To verify locally, run `npm test` and optionally `npm run test:postgres`. For a live test with synthetic data, temporarily set `CHAT_SUMMARY_TOKENS=420`, restart and request a Bali card with a preference. Change the dates manually and ask several follow-ups about the original departure. With detailed tracing enabled, a compressed turn shows **chat-summary** and **chat-model** under the same trace. Check the latter’s input for one summary and the updated search. Refresh to check the original cards, then choose **New chat**. Remove the override after testing.
+
+### Optional PostgreSQL setup
+
+1. Set `DATABASE_URL` to a direct local PostgreSQL connection or a [pooled Neon connection](https://neon.com/docs/connect/connection-pooling). For Neon, set `DATABASE_URL_UNPOOLED` to the direct connection to the same database for setup. Use `sslmode=verify-full` with Neon. Keep all URLs server-side.
+2. Run `npm run chat:setup` once per database before traffic and again after checkpoint schema upgrades. This repeatable command creates the `weroad_chat` schema, native checkpoint tables and a table that prevents simultaneous writes or deletion during a turn. It closes the setup pool. Requests and builds never run migrations.
+3. Restart the server. On Vercel, configure the gateway key and pooled URL separately for Preview and Production, using separate databases or Neon branches. Run setup against each direct URL from a trusted environment. Each warm Node.js runtime shares one [Vercel-managed pool](https://vercel.com/kb/guide/connection-pooling-with-functions) with up to four clients, an eight-second connection timeout and a five-second idle timeout. Budget for multiple instances.
+4. To verify both backends, run `npm test` for memory and `npm run test:postgres` with the URLs pointing at a test database. The latter sets up a separate `weroad_chat_test` schema, uses scripted model replies and removes its test threads. Offline evaluations use fresh in-memory threads.
 
 ### Optional Langfuse tracing
 
@@ -44,11 +82,13 @@ LANGFUSE_PROJECT_ID=your_project_id
 
 Use the base URL for your region or self-hosted instance. Tracing requires both keys and the base URL. Use HTTPS except for local testing on loopback. The optional project ID is the segment after `/project/` in your Langfuse URL. With HTTPS and this ID, **Developer panel → Open trace** links to the [private trace](https://langfuse.com/docs/observability/features/url). A link can appear before delivery succeeds. If the service is unavailable, the link may have no data.
 
-Each conversation has a random session ID that survives refresh and changes on Reset. By default, the server sends [OpenTelemetry data](https://langfuse.com/integrations/native/opentelemetry) with timings, outcome, tool names, result counts, error summaries, model and available token counts. It includes a numeric gateway cost when supplied. Langfuse can also [estimate cost from configured model prices](https://langfuse.com/docs/observability/features/token-and-cost-tracking). Missing usage or cost stays unknown.
+Each conversation has a random session ID that survives refresh and changes on New chat or Reset. The [Langfuse integration for LangChain](https://langfuse.com/integrations/frameworks/langchain) records one trace per turn. By default the server sends timing, outcome, tool names, result counts, error summaries, model identity and available usage and cost data.
 
-For **test conversations**, set `LANGFUSE_CAPTURE_CONTENT=true` on the server and restart Next.js. New traces include the question, current filters, answer, displayed departures, current-turn model messages, tool inputs and outputs, and a short error description when available. The exporter omits system prompts and previous turns, masks common email addresses, phone numbers and credentials, and truncates large fields. Free text can still contain personal information. Leave this setting unset for real traveler conversations.
+For **test conversations**, set `LANGFUSE_CAPTURE_CONTENT=true` on the server and restart Next.js. In a new trace, select any **chat-model** generation and open **Raw → Input**. Inspect `messages` for the system prompt, search context, history and earlier tool exchanges. Expand `tools` for every available description and parameter schema, including unused tools. The **Messages** tab shows the conversation and executed tools. The **trip-search** root shows the original search, answer and displayed departures.
 
-The server closes the chat stream before exporting. A failed export logs a generic warning and never retries the chat. [Replay the checks](docs/demo-checks.md#inspect-a-search-turn) without external services.
+Detailed capture includes prior turns and tool results. The server masks common credentials, emails and phone numbers, but free text can still contain personal information. Leave this setting unset for real traveler conversations.
+
+Next.js [`after`](https://nextjs.org/docs/app/api-reference/functions/after) keeps trace delivery alive after the response. The chat stream does not wait for the export or replay the turn if delivery fails. [Replay the checks](docs/demo-checks.md#inspect-a-search-turn) without external services.
 
 ## Try a search
 

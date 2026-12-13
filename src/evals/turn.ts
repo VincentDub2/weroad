@@ -1,16 +1,16 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
 import type { Departure } from "@/app/catalog/browse";
 import type { Alternative } from "@/app/catalog/alternatives";
-import { defaultLimits, streamFaqTurn } from "@/lib/faq/agent";
+import { defaultLimits, streamFaqTurn, type ChatThread } from "@/lib/faq/agent";
 import type { ChatEvent } from "@/lib/faq/chat-events";
 import { gatewayOptions } from "@/lib/faq/gateway";
 import { fixtureArgs, simulatedGateway } from "@/lib/faq/gateway.fixture";
-import type { ChatHistory } from "@/lib/faq/search-context";
 import { key, type Candidate, type Outcome } from "./grade";
 import type { Step } from "./scenarios";
 
-export type Session = Pick<Outcome, "filters" | "checks"> & { history: ChatHistory };
+export type Session = Pick<Outcome, "filters" | "checks"> & { thread: ChatThread };
 export type Usage = { input: number; output: number };
 
 function scriptedModel(step: Step) {
@@ -19,13 +19,19 @@ function scriptedModel(step: Step) {
     if (!reply) throw new Error("End of fixture stream");
     if (typeof reply === "string") return [{ role: "assistant", content: reply }];
     return [{ role: "assistant", tool_calls: [{
-      index: 0, id: "call-" + call, type: "function",
+      index: 0, id: crypto.randomUUID(), type: "function",
       function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
     }] }];
   });
   return new ChatOpenAI({
     apiKey: "fixture", model: "fixture", streaming: true, streamUsage: false, maxRetries: 0,
-    configuration: { baseURL: "https://fixture.invalid/v1", fetch: gateway.fetch },
+    configuration: {
+      baseURL: "https://fixture.invalid/v1",
+      fetch: step.interruption === "elapsed" ? async (input, init) => {
+        await delay(100, undefined, { signal: init?.signal ?? undefined });
+        return gateway.fetch(input, init);
+      } : gateway.fetch,
+    },
   });
 }
 
@@ -51,7 +57,8 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
       handleChatModelStart(_model, batches) {
         calls++;
         // Only count passages actually delivered to the model, once per tool response.
-        for (const message of batches.flat()) {
+        const messages = batches.flat();
+        for (const message of messages.slice(messages.findLastIndex(m => m.type === "human") + 1)) {
           if (!ToolMessage.isInstance(message) || seen.has(message.tool_call_id)) continue;
           seen.add(message.tool_call_id);
           if (!message.text.startsWith("{")) continue;
@@ -88,10 +95,9 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
       },
     }];
     if (exportTrace) callbacks.push({ handleLLMEnd: exportTrace });
-    let time = 0;
+    if (step.interruption === "elapsed") limits.elapsedMs = 10;
     await streamFaqTurn(step.question, {
-      model, callbacks, limits, currentSearch: session.filters, activityChecks: session.checks, history: session.history.slice(-8),
-      now: step.interruption === "elapsed" ? () => time++ * limits.elapsedMs : undefined,
+      model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
     }, event => events.push(event));
   }
   for (const queries of searches.values()) if (details.length) queries.push(details);

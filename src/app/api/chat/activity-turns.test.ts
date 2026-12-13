@@ -198,7 +198,8 @@ test("preserves confirmed matches and incomplete coverage across interruption an
   assert.equal(noMatches.length, 0);
   assert.match(activityVerificationNotice(false), /incomplete.*No matches have been verified/i);
   assert.deepEqual(departures(searchWithActivityChecks(searchCatalog, applied.filters, checks)), ["15-9"]);
-  assert.equal(limited.calls(), 3);
+  assert.equal(limited.calls(), 4); // Two successful generations, then a failure and its retry.
+  assert.equal(limited.events.filter(event => event.type === "search_updated").length, 1);
 
   const fresh = await turn("Find cooking classes in November", { ...initial, ...november }, [], ({ messages }, modelCall) => {
     if (modelCall === 1) {
