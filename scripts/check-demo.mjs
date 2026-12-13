@@ -9,7 +9,7 @@ const load = createRequire(import.meta.url);
 const { chromium, devices } = load("playwright");
 const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
-const { simulatedGateway } = load("../src/lib/faq/gateway.fixture.ts");
+const { fixtureArgs, simulatedGateway } = load("../src/lib/faq/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
 const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
 const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];
@@ -23,10 +23,21 @@ function gateway() {
     const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
+    if (messages[start].content === "Help me") reply = "[TRIP] Any activities you’re interested in?";
+    if (messages[start].content === "maybe hiking") {
+      reply = !tools.length ? { name: "searchTrips", args: { query: "hiking" } } : [
+        "Here are three options from your search:",
+        "1. **Peru 360°: Machu Picchu, Rainbow Mountain and Lake Titicaca** – from €2,189.",
+        "2. **Ecuador 360°: the Amazon, the Andes & Snorkeling the Galapagos Islands** – from €4,429.",
+        "3. **Italy Express: Naples and the Amalfi Coast** – from €719.",
+      ].join("\n");
+    }
     if (messages[start].content === thailand) {
-      if (!tools.length) reply = { name: "getTripDetails", args: { tripId: 19 } };
+      if (!tools.length) reply = { name: "searchTrips", args: {} };
+      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [19] } };
+      else if (tools.length === 2) reply = { name: "getTripDetails", args: { tripId: 19 } };
       else {
-        const { departures } = JSON.parse(tools[0].content);
+        const { departures } = JSON.parse(tools[2].content);
         assert.deepEqual(departures.map(d => d.id), ["19-3"]);
         reply = "Thailand " + departures[0].id + " costs €" + departures[0].priceEur + " per person.";
       }
@@ -35,7 +46,7 @@ function gateway() {
     if (typeof reply === "string") return [{ role: "assistant", content: reply }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: "demo-" + call, type: "function",
-      function: { name: reply.name, arguments: JSON.stringify(reply.args) },
+      function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
     }] }];
   });
   return createServer(async (req, res) => {
@@ -74,8 +85,6 @@ async function journey(page, enabled) {
   const button = name => page.getByRole("button", { name });
   const region = name => page.getByRole("region", { name });
   const results = region("Available trips");
-  const inline = region("Current search matches");
-  const comparison = region("Trip comparison");
   const query = page.getByRole("searchbox", { name: "Destination or activity" });
   const budget = page.getByRole("spinbutton", { name: "Max budget (€)" });
   const chat = page.getByRole("textbox", { name: "Your question" });
@@ -90,10 +99,15 @@ async function journey(page, enabled) {
   await departures(page, results, ["15-9", "15-8", "15-6"]);
   await button("Refine your search in chat").click();
 
+  const cards = log.getByRole("article");
+  await expect(query).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByText("Current search matches")).toHaveCount(0);
   if (!enabled) {
     await expect(log).toContainText("AI_GATEWAY_API_KEY");
     await expect(chat).toBeDisabled();
-    await expect(inline.getByRole("article")).toContainText("€879");
+    await button("Back to search").click();
+    await expect(results.getByRole("article")).toContainText("€879");
   } else {
     async function ask(index) {
       const step = bali[index];
@@ -101,42 +115,90 @@ async function journey(page, enabled) {
       await button("Send question").click();
       await expect(log).toContainText(step.script.at(-1));
       await expect(button("Send question")).toBeVisible();
-      await expect(budget).toHaveValue(String(step.expected.budgetEur));
-      await expect(query).toHaveValue("Bali");
+      await expect(budget).toHaveCount(0);
     }
     await ask(0);
     assert.deepEqual(posts[0].currentSearch, {
       partySize: 1, referenceDate: "2026-10-16", query: "Bali", budgetEur: 1000,
       from: "2027-01-01", to: "2027-01-31",
     });
-    await expect(inline.getByRole("article")).toContainText("€879");
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("€879");
     await ask(1);
-    await expect(inline.getByRole("article")).toContainText("3–10 Feb 2027");
-    await expect(inline.getByRole("article")).toContainText("€929");
-    await inline.getByText("Required activity evidence").click();
-    await expect(inline.getByRole("listitem")).toContainText("Balinese Cooking Class");
-    await departures(page, inline, ["15-10"]);
-    await button("Compare trips").click();
-    await departures(page, comparison, ["15-10"]);
-    await button("Back to chat").click();
-    await ask(2);
-    assert.deepEqual(posts[2].currentSearch.requiredActivities, ["cooking class"]);
-    for (const view of [inline, comparison]) {
-      if (view === comparison) await button("Compare trips").click();
-      await expect(view.getByRole("article")).toHaveCount(0);
-      const offer = view.getByRole("list", { name: "Available alternatives" });
-      await expect(offer).toContainText("€129 over your budget per person");
-      await expect(offer).toContainText("3 Feb 2027 – 10 Feb 2027");
-      await expect(offer).toContainText("€929 per person");
-    }
-    await button("Back to chat").click();
+    assert.deepEqual(posts[1].history[0].cards, [{ tripId: 15, departureId: "15-9" }]);
+    await expect(cards).toHaveCount(2);
+    await expect(log).toContainText("€879");
+    assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await expect(cards.last()).toContainText("3–10 Feb 2027");
+    await expect(cards.last()).toContainText("€929");
+    await cards.last().getByText("Required activity evidence").click();
+    await expect(cards.last().getByRole("listitem")).toContainText("Balinese Cooking Class");
+    await departures(page, cards.last(), ["15-10"]);
+    await chat.fill("Keep my draft");
+    await button("Back to search").click();
+    await expect(query).toHaveValue("Bali");
+    await expect(budget).toHaveValue("1000");
+    await departures(page, results, ["15-10"]);
+    await budget.fill("800");
+    await expect(results.getByRole("article")).toHaveCount(0);
+    const offer = results.getByRole("list", { name: "Available alternatives" });
+    await expect(offer).toContainText("€129 over your budget per person");
+    await expect(offer).toContainText("3 Feb 2027 – 10 Feb 2027");
+    await expect(offer).toContainText("€929 per person");
+    await button("Refine your search in chat").click();
+    await expect(chat).toHaveValue("Keep my draft");
+    await chat.fill("A draft before refresh");
+    await page.reload();
+    await expect(chat).toHaveValue("A draft before refresh");
+    await expect(cards).toHaveCount(2);
+    await departures(page, cards.first(), ["15-9", "15-8", "15-6"]);
+    await departures(page, cards.last(), ["15-10"]);
+    assert.equal(posts.length, 2);
+    await chat.fill(explore.question);
+    await button("Send question").click();
+    await expect(log).toContainText("€129 extra");
+    await expect(cards).toHaveCount(2);
     await ask(3);
+    assert.equal(posts[2].currentSearch.budgetEur, 800);
+    assert.deepEqual(posts[2].currentSearch.requiredActivities, ["cooking class"]);
     assert.equal(posts[3].currentSearch.budgetEur, 800);
-    await departures(page, inline, ["15-10"]);
+    await ask(2);
+    await expect(cards).toHaveCount(2);
+    await expect(log).toContainText("€129 over");
     await expect(log).not.toContainText(/15-7|€829|7–14 Jan/);
+    await button("Back to search").click();
+    await expect(budget).toHaveValue("800");
+    await page.getByRole("spinbutton", { name: "Travelers" }).fill("9");
+    await button("Refine your search in chat").click();
+    await expect(cards.first()).toContainText("no longer available");
+    await expect(cards.first().getByRole("button", { name: /View departures for/ })).toBeDisabled();
+    await expect(cards.last().getByRole("button", { name: /View departures for/ })).toBeEnabled();
   }
-  assert.equal(posts.length, enabled ? 4 : 0);
+  assert.equal(posts.length, enabled ? 5 : 0);
   assert.deepEqual(errors, []);
+}
+
+async function discovery(page) {
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name });
+  const travelers = page.getByRole("spinbutton", { name: "Travelers" });
+  await page.getByRole("searchbox").fill("Nature");
+  await travelers.fill("2");
+  await button("Refine your search in chat").click();
+  const cards = page.getByRole("log").getByRole("article");
+  for (const question of ["Help me", "maybe hiking"]) {
+    await page.getByRole("textbox", { name: "Your question" }).fill(question);
+    await button("Send question").click();
+    await expect(button("Send question")).toBeVisible();
+    await expect(cards).toHaveCount(question === "Help me" ? 0 : 3);
+  }
+  await expect(cards.getByRole("heading")).toHaveText([/^Peru 360/, /^Ecuador 360/, /^Italy Express/]);
+  await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
+  await button("Developer panel").click();
+  await expect(page.getByRole("region", { name: "Search inspection" })).toContainText("Recovered");
+  await button("Back to search").click();
+  await expect(page.getByRole("searchbox")).toHaveValue("Nature");
+  await expect(travelers).toHaveValue("2");
 }
 
 async function inspection(page) {
@@ -174,7 +236,11 @@ async function inspection(page) {
   await expect(panel).toContainText("Nature");
   await expect(panel).toContainText(/(?:ms|s) total/);
   await expect(panel).not.toContainText(/local-fixture|Are flights included|Bearer/);
+  await expect(page.getByRole("log").getByRole("article")).toHaveCount(0);
+  await button("Back to search").click();
   await budget.fill("800");
+  await button("Refine your search in chat").click();
+  await toggle.click();
   await expect(panel).toContainText("0 trips");
   await expect(panel).toContainText("Over budget");
   await chat.fill(explore.question);
@@ -183,7 +249,7 @@ async function inspection(page) {
   await expect(panel).toContainText("Explored");
   await expect(panel).toContainText("1 alternative");
   await expect(panel).not.toContainText("updateSearchFilters");
-  await expect(budget).toHaveValue("800");
+  await expect(panel).toContainText("€800");
   await expect(panel.getByRole("link")).toHaveCount(0);
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.reload();
@@ -193,7 +259,7 @@ async function inspection(page) {
   await panel.getByRole("combobox", { name: "Inspect turn" }).selectOption("0");
   await expect(panel).toContainText("Applied");
   await expect(panel).toContainText("searchFaqs");
-  await expect(budget).toHaveValue("800");
+  await expect(panel).toContainText("€800");
 
   // A trace provider can attach a link before the stream ends. Never follow it here.
   const link = "https://trace.example/project/demo/traces/123";
@@ -216,10 +282,11 @@ async function inspection(page) {
   await expect(panel).not.toContainText(/private|password/);
   assert.match(sessions[0], /^[a-f0-9-]{36}$/);
   assert.deepEqual(sessions, Array(3).fill(sessions[0]));
+  await button("Back to search").click();
   await button("Reset").click();
+  await page.getByRole("searchbox").fill("Bearer fake-credential");
   await button("Refine your search in chat").click();
   await toggle.click();
-  await page.getByRole("searchbox").fill("Bearer fake-credential");
   await expect(panel).toContainText("Query hidden");
   await expect(panel).not.toContainText(/Bearer|fake-credential/);
   await expect(panel).not.toContainText("searchTrips");
@@ -237,23 +304,25 @@ async function availability(page) {
   await page.getByRole("spinbutton", { name: "Travelers" }).fill("4");
   const region = name => page.getByRole("region", { name });
   async function checkThailand(view) {
-    const card = region(view).getByRole("article");
+    const card = view.getByRole("article");
     await expect(card).toContainText("14–26 Nov 2026");
     await expect(card).toContainText("€1,519");
     await expect(card).not.toContainText(/€1,789|€1,299|€1,999/);
-    await departures(page, region(view), ["19-3"]);
+    await departures(page, view, ["19-3"]);
   }
-  await checkThailand("Available trips");
+  await checkThailand(region("Available trips"));
   await page.getByRole("button", { name: "Refine your search in chat" }).click();
   await page.getByRole("textbox", { name: "Your question" }).fill(thailand);
   await page.getByRole("button", { name: "Send question" }).click();
   const log = page.getByRole("log");
   await expect(log).toContainText("Thailand 19-3 costs €1519 per person.");
   await expect(log).not.toContainText(/19-[258]|€1,?(789|299|999)/);
-  await checkThailand("Current search matches");
-  await page.getByRole("button", { name: "Compare trips" }).click();
-  await checkThailand("Trip comparison");
-  await page.getByRole("button", { name: "Back to chat" }).click();
+  await checkThailand(log);
+  await page.getByRole("button", { name: "Developer panel" }).click();
+  const panel = page.getByRole("region", { name: "Search inspection" });
+  await expect(panel).toContainText("showTrips");
+  await expect(panel).toContainText("Shown");
+  await page.getByRole("button", { name: "Back to search" }).click();
   await page.getByRole("spinbutton", { name: "Max budget (€)" }).fill("1400");
   const offer = page.getByRole("list", { name: "Available alternatives" });
   await expect(offer).toContainText("14 Nov 2026 – 26 Nov 2026");
@@ -288,7 +357,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [journey, availability, inspection] : [journey]) {
+      for (const run of enabled ? [journey, availability, discovery, inspection] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);

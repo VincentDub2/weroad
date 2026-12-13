@@ -65,6 +65,7 @@ export async function streamFaqTurn(
   }
   let faqRequested = false;
   let tripRequested = false;
+  let presentationRequested = false;
   const catalog = currentSearch && tripTools(currentSearch, emit, requireTime, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
@@ -105,7 +106,7 @@ export async function streamFaqTurn(
           const response = await handler(request);
           if (AIMessageChunk.isInstance(response)) {
             for (const call of response.tool_call_chunks ?? []) {
-              if (call.name !== "updateSearchFilters") continue;
+              if (call.name !== "updateSearchFilters" && call.name !== "showTrips") continue;
               // LangChain may repair partial tool JSON for display. Writes require complete JSON.
               JSON.parse(call.args ?? "");
             }
@@ -115,6 +116,7 @@ export async function streamFaqTurn(
         wrapToolCall(request, handler) {
           requireBudget();
           toolCalls += 1;
+          if (request.toolCall.name === "showTrips") presentationRequested = true;
           if (request.toolCall.name === "searchFaqs") faqRequested = true;
           else tripRequested = true;
           return handler(request);
@@ -124,9 +126,11 @@ export async function streamFaqTurn(
   });
 
   const answer = faqAnswer(question, articles, emit, catalog ? () => ({ faqRequested, tripRequested }) : undefined);
-  const messages = history.flatMap(({ question, answer }) => [
+  const messages = history.flatMap(({ question, answer, cards }) => [
     { role: "user", content: question },
-    ...(answer ? [{ role: "assistant", content: answer }] : []),
+    ...(answer || cards?.length ? [{
+      role: "assistant", content: cards?.length ? answer + "\nDisplayed cards: " + JSON.stringify(cards) : answer,
+    }] : []),
   ]);
   try {
     const stream = await agent.stream(
@@ -138,13 +142,19 @@ export async function streamFaqTurn(
         signal: controller.signal,
       },
     );
+    let reply = "";
     for await (const [chunk] of stream) {
       requireTime();
       if (AIMessageChunk.isInstance(chunk) && chunk.text && (articles.size || catalog)) {
+        if (tripRequested && !presentationRequested) reply += chunk.text;
         answer.write(chunk.text);
       }
     }
     requireTime();
+    const textOnly = /\b(?:text[- ]only|without (?:any )?(?:trip )?cards|no (?:trip )?cards|don['’]t show (?:any )?(?:trip )?cards)\b/i.test(question);
+    if (catalog && !presentationRequested && !faqRequested && !textOnly && toolCalls < limits.toolCalls) {
+      await catalog.showListedTrips(reply);
+    }
     answer.finish();
   } catch (error) {
     if (signal?.aborted) return;

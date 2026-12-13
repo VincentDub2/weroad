@@ -367,14 +367,20 @@ test("a private turn links to its trace with model usage and timed tools only", 
 test("a search and follow-up apply once each with tracing disabled, stalled or failing", { timeout: 5000 }, async t => {
   configureGateway(t, "gateway-fixture");
   const sessionId = crypto.randomUUID();
-  const gateway = simulatedGateway((_, call) => {
-    switch ((call - 1) % 4) {
+  const gateway = simulatedGateway(({ messages }, call) => {
+    switch ((call - 1) % 5) {
       case 0: return [{ role: "assistant", tool_calls: [
         tripCall("updateSearchFilters", { changes: february }),
         faqCall("Are flights included?", null, 1),
       ] }];
-      case 1: return [{ role: "assistant", content: "[FAQ 1] Flights are not included." }];
-      case 2: return [{ role: "assistant", tool_calls: [
+      case 1: {
+        const set = messages.find(m => m.role === "tool" && m.content.includes("resultSetId"))!;
+        return [{ role: "assistant", tool_calls: [
+          tripCall("showTrips", { resultSetId: JSON.parse(set.content).resultSetId, tripIds: [15] }),
+        ] }];
+      }
+      case 2: return [{ role: "assistant", content: "[FAQ 1] Flights are not included." }];
+      case 3: return [{ role: "assistant", tool_calls: [
         tripCall("searchTrips", { budgetEur: 800 }),
         tripCall("getTripDetails", { tripId: 15 }, 1),
         tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 2),
@@ -415,7 +421,7 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
   assert.deepEqual(await search(), baseline);
   pending.resolve(new Response("private response", { status: 503 }));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(gateway.calls(), 8);
+  assert.equal(gateway.calls(), 10);
   assert.equal(requests.length, 2);
   assert.equal(warnings.mock.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(warnings.mock.calls.map(call => call.arguments)), /private/);
@@ -425,7 +431,130 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
     assert.ok(body.includes(sessionId));
     assert.doesNotMatch(body, /cost_details|usage_details|Bali|flights|February|budgetEur/);
   }
-  for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs"]) {
+  for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs", "showTrips"]) {
     assert.ok(requests.some(body => body.includes(tool)));
+  }
+});
+
+test("showTrips selects the requested Bali result set even after searching another month", async t => {
+  configureGateway(t, "fixture");
+  for (const [index, id, price] of [[0, "15-9", 879], [1, "15-10", 929]] as const) {
+    const gateway = simulatedGateway(({ messages }, call) => {
+      const sets = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
+      if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+      if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", february)] }];
+      if (call === 3) return [{ role: "assistant", tool_calls: [
+        tripCall("showTrips", { resultSetId: sets[index].resultSetId, tripIds: [15] }),
+      ] }];
+      return [{ role: "assistant", content: "Here is Bali." }];
+    });
+    const mock = t.mock.method(globalThis, "fetch", gateway.fetch);
+    const events = await readEvents(await POST(searchRequest("Explore both months.")));
+    mock.mock.restore();
+    const shown = events.filter(e => e.type === "trips_shown");
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].recommendations.trips[0].featuredDeparture.id, id);
+    assert.equal(shown[0].recommendations.trips[0].featuredDeparture.priceEur, price);
+    assert.equal(shown[0].recommendations.filters.from, index ? february.from : january.from);
+    assert.ok(!events.some(e => e.type === "search_updated"));
+  }
+});
+
+test("showTrips rejects stale, mismatched and duplicate choices and presents only once", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway(({ messages }, call) => {
+    const tools = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "Japan", budgetEur: null })] }];
+    if (call <= 7) return [{ role: "assistant", tool_calls: [tripCall("showTrips", {
+      resultSetId: call === 3 ? "expired" : tools[0].resultSetId,
+      tripIds: call === 4 ? [2] : call === 5 ? [15, 15] : [15],
+    })] }];
+    return [{ role: "assistant", content: "Bali." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("Show me Bali.")));
+  assert.equal(events.filter(e => e.type === "trips_shown").length, 1);
+  assert.equal(events.filter(e => e.type === "tool_result" && e.rejected).length, 4);
+  assert.ok(!events.some(e => e.type === "search_updated"));
+});
+
+test("a follow-up includes the earlier cards in display order even after a manual edit", async t => {
+  configureGateway(t, "fixture");
+  const cards = [{ tripId: 19, departureId: "19-3" }, { tripId: 15, departureId: "15-9" }];
+  let previous = "";
+  const gateway = simulatedGateway(({ messages }) => {
+    previous = messages.find(m => m.role === "assistant")?.content ?? "";
+    return [{ role: "assistant", content: "[TRIP] Bali." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const history = [{ question: "Show me two trips.", answer: "Here are two.", cards }];
+  await readEvents(await POST(searchRequest("What was the second one?", january, history)));
+  assert.ok(previous.includes(JSON.stringify(cards)));
+});
+
+test("an earlier result set cannot offer too few seats after a party size update", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway(({ messages }, call) => {
+    const first = messages.find(m => m.role === "tool");
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    if (call === 2) return [{ role: "assistant", tool_calls: [
+      tripCall("updateSearchFilters", { changes: { partySize: 9 } }),
+    ] }];
+    if (call === 3) return [{ role: "assistant", tool_calls: [
+      tripCall("showTrips", { resultSetId: JSON.parse(first!.content).resultSetId, tripIds: [15] }),
+    ] }];
+    return [{ role: "assistant", content: "That departure only seats eight." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("There are nine of us now.")));
+  assert.equal(events.find(e => e.type === "search_updated")?.filters.partySize, 9);
+  assert.equal(events.filter(e => e.type === "trips_shown").length, 0);
+});
+
+test("maybe hiking presents the advertised options when the model lists trips without a showTrips call", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway((_, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "hiking" })] }]
+    : [
+      { role: "assistant", content: "Here are three options from your search:\n\n1. **Peru 360°: Machu Picchu, Rainbow Mountain" },
+      { content: " and Lake Titicaca** – from €2,189 for the Jan 7, 2027 departure.\n" },
+      { content: "2. **Ecuador 360°: the Amazon, the Andes & Snorkeling the Galapagos Islands** – from €4,429 for Jan 15, 2027.\n" },
+      { content: "3. **Italy Express: Naples and the Amalfi Coast** – from €719 for Dec 5, 2026.\n\nShould I make hiking a requirement?" },
+    ]);
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const filters = { partySize: 2, referenceDate: "2026-10-16", query: "Nature" };
+  const events = await readEvents(await POST(searchRequest("maybe hiking", filters, [
+    { question: "Help me", answer: "Any activities or vibes you want?" },
+  ])));
+  assert.equal(events.at(-1)?.type, "done");
+  assert.ok(!events.some(e => e.type === "search_updated"));
+  assert.equal(gateway.calls(), 2);
+  assert.ok(events.some(e => e.type === "tool_result" && e.tool === "showTrips" && e.recovered));
+  assert.deepEqual(events.filter(e => e.type === "trips_shown").flatMap(e =>
+    e.recommendations.trips.map(t => t.featuredDeparture.id)), ["20-5", "39-8", "1-10"]);
+});
+
+test("a priced list cannot bypass an explicit text-only request, rejected selection or ambiguous search", async t => {
+  configureGateway(t, "fixture");
+  for (const mode of ["text only", "no cards", "ambiguous", "rejected", "wrong price", "wrong title", "explicit"]) {
+    const gateway = simulatedGateway(({ messages }, call) => {
+      if (call === 1 || (mode === "ambiguous" && call === 2)) {
+        return [{ role: "assistant", tool_calls: [tripCall("searchTrips", call === 1 ? {} : { budgetEur: 950 })] }];
+      }
+      if ((mode === "explicit" || mode === "rejected") && call === 2) {
+        const { resultSetId } = JSON.parse(messages.find(m => m.role === "tool")!.content);
+        return [{ role: "assistant", tool_calls: [tripCall("showTrips", {
+          resultSetId: mode === "explicit" ? resultSetId : "stale", tripIds: [15],
+        })] }];
+      }
+      return [{ role: "assistant", content: "1. **Bali 360°: Seminyak, Ubud, Rice Terraces & a Balinese Cooking Class** from €"
+        + (mode === "wrong price" ? "999" : "879") + (mode === "wrong title" ? "\n2. Imaginary island €700" : "") }];
+    });
+    const mock = t.mock.method(globalThis, "fetch", gateway.fetch);
+    const events = await readEvents(await POST(searchRequest("Bali, " + mode)));
+    mock.mock.restore();
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(events.filter(e => e.type === "trips_shown").length, mode === "explicit" ? 1 : 0, mode);
   }
 });

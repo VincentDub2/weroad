@@ -51,9 +51,9 @@ The server closes the chat stream before exporting. A failed export logs a gener
 ## Try a search
 
 1. Search for **Bali** for one traveler. Set **Travel window** to 1–31 January 2027, close the picker and enter **1000** under **Max budget (€)**. The cheapest departure costs €879.
-2. With chat enabled, choose **Refine your search in chat** and ask “I need a cooking class.” Open **Required activity evidence** to check the quote.
-3. Ask “Change to February 2027.” Look for Bali on 3–10 February at €929. Open **Compare trips**, inspect the departure, then choose **Back to chat**.
-4. Ask “Lower my cap to €800.” Look for zero exact matches and an alternative €129 over budget. The cap stays at €800 until you choose **Raise budget to €929** or accept in chat.
+2. With chat enabled, choose **Refine your search in chat** and ask “I need a cooking class. Show me a trip.” Open **Required activity evidence** to check the quote.
+3. Ask “Change to February 2027 and show me a trip.” Open **View departures** on the €929 card for 3–10 February. Scroll up to revisit January’s €879 card.
+4. Ask “Lower my cap to €800.” Look for zero exact matches and an alternative €129 over budget. Choose **Back to search** to check the €800 cap. You can raise it on the page or accept the alternative in chat.
 
 Without credentials, use the date picker and budget field for steps 3 and 4. You can also [replay the full chat journey offline](docs/demo-checks.md).
 

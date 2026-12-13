@@ -14,14 +14,16 @@ npm install --prefix "$browser_dir" playwright@1.58.2
 NODE_PATH="$browser_dir/node_modules" node --import tsx scripts/check-demo.mjs
 ```
 
-Expect four passes at each width. The missing-key check confirms that the composer stays disabled while Bali still shows €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand and inspect a mixed search and FAQ turn.
+Expect five passes at each width. The missing-key check confirms that the composer stays disabled and **Back to search** still shows Bali at €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand, replay a hiking recommendation and inspect a mixed search and FAQ turn.
+
+The hiking check starts with “Nature” and two travelers. “Help me” leads to a clarification with no cards. After “maybe hiking”, the scripted model lists three priced trips and skips the card tool. Verify that Peru, Ecuador and Italy appear in that order, the panel shows **Recovered** and the search stays unchanged.
 
 ## Inspect a search turn
 
 Open chat and expand **Developer panel** below the composer. The current search follows manual edits. Use **Inspect turn** to review earlier tool results without changing the filters or draft.
 
 1. Search for Bali with a €1,000 cap. Ask “Switch to February 2027. Are flights included?” Look for an applied date change and a read-only FAQ lookup.
-2. Set the budget to €800 manually. The current search shows zero trips. One February departure exceeds the budget. The panel counts each excluded departure once, under its first failed check.
+2. Choose **Back to search**, set the budget to €800 and reopen chat and the panel. The current search shows zero trips. One February departure exceeds the budget. The panel counts each excluded departure once, under its first failed check.
 3. Ask “What would fit if I spent more?” An exploratory search leaves the cap intact. Expand **Excluded departures** under a tool to see the counts from that search.
 
 Tool timings measure execution on the server. Total time runs from submission to completion or interruption in the browser. The panel works without tracing. With [Langfuse configured](../README.md#optional-langfuse-tracing), choose **Open trace** on each turn. Look for two distinct traces with the same session ID. Refresh preserves the session and Reset starts a new one. The browser check uses a fixture for the link and disables external export.
@@ -30,20 +32,20 @@ For an offline check, run `node --import tsx --test src/app/api/chat/route.test.
 
 ## Results on 13 December 2026
 
-The clean checkout used Node.js 24.22.3 and npm 11.19.1. Both viewport sizes passed each [acceptance check](../.scratch/trip-search/spec.md#acceptance-checks-against-the-hiring-brief).
+The local production build used Node.js 24.22.3. Both viewport sizes passed each [acceptance check](../.scratch/trip-search/spec.md#acceptance-checks-against-the-hiring-brief).
 
 | Check | Observed outcome at both widths |
 | --- | --- |
 | Start with the visible search | The first chat request included Bali, 1–31 January 2027, one traveler and €1,000. January details listed only `15-9`, `15-8` and `15-6`. |
-| Refine over several turns | February retained the cooking class, destination and cap. The card showed the source quote. Chat and comparison both opened departure `15-10` at €929. |
-| Exclude unavailable departures | For four travelers, Thailand showed only `19-3` in search, chat and comparison details. The tool excluded sold-out `19-5`, closed `19-2` and three-seat `19-8`. A €1,400 cap yielded a €119 increase for the same eligible departure. |
-| Recover from zero matches | At €800, Bali had no exact cards. Chat and comparison separated the €929 option and €129 gap. The next request still carried €800. Acceptance restored `15-10`. |
+| Refine over several turns | February retained the cooking class, destination and cap. The card showed the source quote. The January and February cards opened their original departures after the budget change and a refresh. The draft survived. |
+| Exclude unavailable departures | For four travelers, Thailand showed only `19-3` in search and chat details. The tool excluded sold-out `19-5`, closed `19-2` and three-seat `19-8`. A €1,400 cap yielded a €119 increase for the same eligible departure. |
+| Recover from zero matches | At €800, Bali had no exact matches on the search page. Chat explained the €129 gap and kept both earlier cards. The next request still carried €800. |
 
-A separate live run of `npm run test:live` asked “Are flights included?” Qwen called the FAQ tool and streamed 33 text chunks with the matching [flight policy](https://weroadsupport-travel.zendesk.com/hc/en-gb/articles/9841189586194-Are-flights-included). Chunk counts can vary.
+An earlier live run of `npm run test:live` asked “Are flights included?” Qwen called the FAQ tool and streamed 33 text chunks with the matching [flight policy](https://weroadsupport-travel.zendesk.com/hc/en-gb/articles/9841189586194-Are-flights-included). Chunk counts can vary.
 
 A scripted gateway and a production Next.js server sent two synthetic turns to Langfuse. Both private traces shared one session. Each contained a search update and two model generations with fixture token counts. No live model charges were incurred for this check.
 
-No release blocker surfaced in these checks. The browser used mobile emulation. Physical phones, the 11 live evaluation conversations and a hosted deployment remain unverified. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
+No release blocker surfaced in these checks. The browser used mobile emulation. Physical phones, the 12 live evaluation conversations and a hosted deployment remain unverified. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
 
 ## Rehearse a small ranking change
 

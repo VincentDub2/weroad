@@ -472,7 +472,8 @@
   background: #9e182c;
 }
 
-.catalog :is(button, input, select, a):focus-visible {
+/* The chat composer already draws a rounded focus ring around the whole field. */
+.catalog :is(button, input, select, a):focus-visible:not(:where(#faq-question)) {
   outline: 3px solid #197acc;
   outline-offset: 3px;
 }
@@ -698,18 +699,9 @@
   margin-bottom: 0;
 }
 
-.catalog-workspace .catalog-controls > .catalog-ranking {
-  margin-top: 8px;
-}
-
 .catalog-chat {
   grid-area: chat;
   min-width: 0;
-}
-
-.catalog-workspace[data-chat-open="true"][data-comparing="false"] .catalog-chat {
-  width: min(100%, 54rem);
-  justify-self: center;
 }
 
 .catalog-results {
@@ -717,128 +709,69 @@
   min-width: 0;
 }
 
-.catalog-inline-heading,
-.catalog-comparison-header {
+.catalog:has([data-chat-open="true"]) :is(.catalog-header, .catalog-hero) {
+  display: none;
+}
+
+.catalog-main:has([data-chat-open="true"]) {
+  width: 100%;
+  padding: 0;
+}
+
+.catalog-workspace[data-chat-open="true"] {
+  display: block;
+}
+
+[data-chat-open="true"] .catalog-chat {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: white;
 }
 
-.catalog-inline-heading {
-  margin-bottom: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--catalog-line);
-}
-
-.catalog-inline-heading h3 {
-  font-size: 0.95rem;
-  font-weight: 750;
-}
-
-.catalog-inline-cards {
+.catalog-recommendations {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
-.catalog-comparison-header {
-  grid-area: comparison;
-  min-width: 0;
+.catalog-recommendations .catalog-card {
+  padding: 16px;
+  gap: 8px;
 }
 
-.catalog-comparison-header h2 {
-  font-size: 1.4rem;
-  font-weight: 800;
-  letter-spacing: -0.035em;
+.catalog-recommendations h3 {
+  margin: 0;
+  font-size: 1.05rem;
 }
 
-.catalog-workspace[data-comparing="true"] .catalog-grid {
-  grid-template-columns: minmax(0, 1fr);
+.catalog-recommendations .catalog-featured {
+  border: 0;
+  padding: 0;
 }
 
-.catalog-workspace[data-comparing="true"] .catalog-results-heading {
-  margin-bottom: 12px;
+.catalog-recommendations button:disabled {
+  color: var(--catalog-muted);
+  background: var(--catalog-mist);
+  cursor: default;
 }
 
-@media (min-width: 768px) {
-  .catalog-comparison-actions .catalog-comparison-filters {
-    display: none;
+@media (min-width: 640px) {
+  .catalog-recommendations .catalog-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
   }
 
-  .catalog-workspace[data-comparing="true"] {
-    grid-template-areas:
-      "controls controls"
-      "chat comparison"
-      "chat results";
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    gap: 12px clamp(16px, 3vw, 36px);
-    align-items: start;
+  .catalog-recommendations .catalog-card-footer {
+    grid-area: 1 / 2 / span 3;
+    flex-direction: column;
+    text-align: center;
+    justify-content: center;
+    gap: 10px;
   }
 
-  .catalog-workspace[data-comparing="true"] .catalog-results {
-    max-height: min(30rem, calc(75dvh - 3rem));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-    padding: 2px;
-  }
-
-  .catalog-workspace[data-comparing="true"] .catalog-chat {
-    position: sticky;
-    top: 1rem;
-  }
-}
-
-@media (max-width: 767px) {
-  body:has(.catalog-workspace[data-comparing="true"]) {
-    overflow: hidden;
-  }
-
-  .catalog:has(.catalog-workspace[data-comparing="true"]) :is(.catalog-header, .catalog-hero),
-  .catalog-workspace[data-comparing="true"] .catalog-chat,
-  .catalog-workspace[data-comparing="true"][data-comparison-filters-open="false"] .catalog-controls {
-    display: none;
-  }
-
-  .catalog-workspace[data-comparing="true"] {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    grid-template-areas: "comparison" "controls" "results";
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    background: #f8f9fb;
-  }
-
-  .catalog-workspace[data-comparing="true"] .catalog-controls,
-  .catalog-workspace[data-comparing="true"] .catalog-results {
-    margin-inline: 12px;
-  }
-
-  .catalog-workspace[data-comparing="true"] .catalog-controls {
-    margin-top: 0;
-  }
-
-  .catalog-workspace[data-comparing="true"] .catalog-results {
-    padding-bottom: max(1rem, env(safe-area-inset-bottom));
-  }
-
-  .catalog-comparison-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .catalog-comparison-header {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    padding: max(12px, env(safe-area-inset-top)) 12px 12px;
-    border-bottom: 1px solid var(--catalog-line);
-    background: white;
+  .catalog-recommendations details {
+    grid-area: 4 / 1 / auto / -1;
   }
 }

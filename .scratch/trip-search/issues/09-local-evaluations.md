@@ -32,3 +32,7 @@ Target: Day 3
 - Node.js 24.22.3 passed all 68 tests, type checking, lint and the production build. The offline runner passed 40 trials across 79 steps with zero release blockers. First-query recall was 29/41 and cumulative recall was 41/41 under scripted retries.
 - Both spelling variants replayed the €979 Costa Rica compromise. Negative fixtures caught missed evidence, a restored budget and ineligible recommendations. A local gateway fixture supplied token usage for the cost check. A simulated trace export failure preserved search updates.
 - No paid model calls were made. All 11 live scenarios remain unrun. Browser verification and real tracing are separate checks.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Grade search and retrieval, search state management and presentation decisions separately.

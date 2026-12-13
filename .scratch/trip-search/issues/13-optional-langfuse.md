@@ -26,3 +26,7 @@ Target: Day 4
 - A production server sent two scripted turns to Langfuse. Readback confirmed one session, two private traces, four model generations with synthetic usage, two search updates and no traveler inputs. Numeric cost was checked with a local fixture. No live gateway calls were made.
 - The [route tests](../../../src/app/api/chat/route.test.ts) exercise all four tools and compare the two turns with tracing off, stalled and failing. The same filters and results streamed once per turn. A loopback receiver also returned HTTP 503 to the production server.
 - [Browser checks](../../../docs/demo-checks.md#inspect-a-search-turn) at 1440 px and 390 px confirmed that a refresh retains the session, Reset changes it and the panel works without Langfuse.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Cover the fifth tool, `showTrips`, with the same metadata-only tracing.

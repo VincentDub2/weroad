@@ -1,6 +1,6 @@
 # Multi-turn activity evaluations
 
-Use the [sample catalog](../../samples/trips.json) as of 16 October 2026. Start each scenario with one traveler, no date restriction and no budget cap. Each row changes only the stated constraints. Compare exact matches as a set and check the featured departure on each card. Alternatives never count as exact matches.
+Use the [sample catalog](../../samples/trips.json) as of 16 October 2026. Start each scenario with one traveler, no date restriction and no budget cap. Each row changes only the stated constraints. Compare catalog matches as a set. Score the current filters separately. For labeled replies, compare the cards in display order. Alternatives never count as exact matches.
 
 ## Evidence to check
 
@@ -51,6 +51,10 @@ Use an isolated fixture for this regression check. Start with a required cooking
 
 Run once per fixture with a clean session and no paid calls. Fail on any unverified exact match, loss of a verified match that still qualifies, an unsupported claim of completeness, a model call on a manual edit or evidence leaking across sessions.
 
+## Presentation decisions
+
+In scenario 2, step 3 can recommend Bali (`15-9`) while Costa Rica remains the only match in the current search. In step 4, request Bali first and Costa Rica second. Check the displayed order independently of catalog ranking. A pure FAQ or an explicit text-only refinement should add no cards.
+
 ## Diagnose failures
 
 Record the first stage that diverges from the expected result at each step.
@@ -58,6 +62,7 @@ Record the first stage that diverges from the expected result at each step.
 - **Retrieval** — Did the relevant trip and passage reach the agent? Record first-query recall and cumulative recall after reformulations. For cooking classes, the denominator is all three labeled trips, even when only one fits the budget. For other activities, report coverage within the labeled cohort until the rest of the catalog is labeled.
 - **Verification** — Did the agent identify supporting evidence for each mandatory activity on the same trip? Include India’s cooking show as a negative example for a required class.
 - **State** — Did manual edits make zero model calls? Did an unrelated constraint change, or did an exploratory query overwrite the current search?
-- **Filtering and display** — Did the right trips survive, with their cheapest eligible departures? Did the app keep alternatives separate when no exact matches remained?
+- **Filtering** — Did the right trips survive, with their cheapest eligible departures? Did the app keep alternatives separate when no exact matches remained?
+- **Presentation** — Did the assistant show cards when requested, using the intended departures and order? Did it leave text-only replies free of cards?
 
 Run these conversations against the application-managed search. If the optional state comparison goes ahead, repeat them against reconstruction from conversation history and manual edits. These are expected outcomes for the evaluation suite, not measured results.

@@ -33,3 +33,11 @@ export function faqCall(query: string, destination: string | null = null, index 
     function: { name: "searchFaqs", arguments: JSON.stringify({ query, destination }) },
   };
 }
+
+// Resolve dynamic references from actual tool responses, scoped to this traveler message.
+export function fixtureArgs(call: { args: object; resultIndex?: number }, messages: ModelRequest["messages"]) {
+  if (call.resultIndex === undefined) return call.args;
+  const sets = messages.slice(messages.findLastIndex(m => m.role === "user") + 1)
+    .filter(m => m.role === "tool").map(m => JSON.parse(m.content)).filter(value => value.resultSetId);
+  return { ...call.args, resultSetId: sets[call.resultIndex].resultSetId };
+}

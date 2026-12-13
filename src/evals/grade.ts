@@ -6,12 +6,13 @@ import type { CurrentSearch, TripResult } from "@/app/catalog/current-search";
 import { cookingClassCases } from "@/app/catalog/cooking-class-cases";
 import { trips } from "@/app/catalog/sample-catalog";
 import sample from "../../samples/faqs.json";
+import type { Recommendations } from "@/lib/faq/chat-events";
 import type { Step } from "./scenarios";
 
 type Passage = { source: string; text: string };
 export type Candidate = { tripId: number; excerpts: Passage[] };
 export type Issue = {
-  stage: "retrieval" | "evidence" | "state" | "filtering" | "provider" | "application";
+  stage: "retrieval" | "evidence" | "state" | "presentation" | "filtering" | "provider" | "application";
   detail: string;
   blocker?: string;
 };
@@ -23,6 +24,7 @@ export type Outcome = {
   answer: string;
   sources: string[];
   explored?: Departure[];
+  shown?: Recommendations[];
   calls: number;
 };
 
@@ -128,6 +130,12 @@ export function violations(result: Outcome, expected: CurrentSearch, hypothetica
       if (!proof || !verifies(activity, tripId, proof)) bad.add(id);
     }
   }
+  for (const cards of result.shown ?? []) {
+    for (const { id, featuredDeparture } of cards.trips) {
+      verify(featuredDeparture.id, cards.filters, featuredDeparture, id);
+      if (featuredDeparture.seatsLeft < expected.partySize) bad.add(featuredDeparture.id);
+    }
+  }
   for (const trip of exactMatches) {
     for (const d of [trip.featuredDeparture, ...trip.departures]) verify(d.id, expected, d, trip.id);
   }
@@ -154,6 +162,13 @@ export function grade(step: Step, result: Outcome): Issue[] {
   const { expected, partial } = step;
   const { checks, filters, exactMatches, alternatives, answer, sources } = result;
   const issues: Issue[] = [];
+  const shown = result.shown?.flatMap(group => group.trips.map(t => t.featuredDeparture.id)) ?? [];
+  if ((result.shown?.length ?? 0) > 1) {
+    issues.push({ stage: "presentation", detail: "More than one group of cards in a reply" });
+  }
+  if (step.shown && !isDeepStrictEqual(step.shown, shown)) {
+    issues.push({ stage: "presentation", detail: "Expected cards " + JSON.stringify(step.shown) + ", received " + JSON.stringify(shown) });
+  }
   for (const activity of expected.requiredActivities ?? []) {
     const check = checks.find(c => key(c.activity) === key(activity));
     for (const label of labels[key(activity)]) {

@@ -7,9 +7,8 @@ import { Button } from "@/components/ui/button";
 import type { ToolResult } from "@/lib/faq/chat-events";
 import { resolveDates, type Exclusions } from "./browse";
 import type { CurrentSearch, TripResult } from "./current-search";
-import type { SearchSession } from "./search-session";
+import type { Session } from "./search-session";
 
-type Session = SearchSession["session"];
 const reasons = {
   budget: "Over budget", dates: "Outside dates", seats: "Too few seats", activity: "Activity unverified",
   soldOut: "Sold out", closed: "Sales closed", started: "Already started", query: "Outside query",
@@ -67,6 +66,7 @@ function Excluded({ exclusions }: { exclusions: Exclusions }) {
 const toolLabels = {
   searchFaqs: { action: "Read only", unit: "article" },
   getTripDetails: { action: "Read only", unit: "departure" },
+  showTrips: { action: "Shown", unit: "trip" },
   searchTrips: { action: "Explored", unit: "trip" },
   updateSearchFilters: { action: "Applied", unit: "trip" },
 } satisfies Record<ToolResult["tool"], { action: string; unit: string }>;
@@ -74,7 +74,7 @@ const toolLabels = {
 function ToolRow({ event }: { event: ToolResult }) {
   const { action, unit } = toolLabels[event.tool];
   const unchanged = event.tool === "updateSearchFilters" && !event.fields?.length;
-  const label = event.rejected ? "Rejected" : unchanged ? "Unchanged" : action;
+  const label = event.rejected ? "Rejected" : event.recovered ? "Recovered" : unchanged ? "Unchanged" : action;
   return (
     <li className="space-y-1 py-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
