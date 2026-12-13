@@ -26,10 +26,23 @@ const savedSession = z.object({
 
 type Session = z.infer<typeof savedSession> & { results?: TripResult[] };
 
+export function freshSession(filters: CurrentSearch): Session {
+  return { filters, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
+}
+
+export function editSearch(snapshot: Session, changes: Partial<CurrentSearch>): Session {
+  const filters = { ...snapshot.filters, ...changes };
+  return {
+    ...snapshot, filters, activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks), results: undefined,
+  };
+}
+
+export function applySearchUpdate(snapshot: Session, event: Extract<ChatEvent, { type: "search_updated" }>): Session {
+  return { ...snapshot, filters: event.filters, results: event.results, activityChecks: event.activityChecks ?? [] };
+}
+
 export function useSearchSession(initial: CurrentSearch) {
-  const [session, setSession] = useState<Session>({
-    filters: initial, activityChecks: [], turns: [], draft: "", open: false, streaming: false,
-  });
+  const [session, setSession] = useState<Session>(() => freshSession(initial));
   const current = useRef(session);
   const active = useRef<AbortController | null>(null);
 
@@ -63,11 +76,7 @@ export function useSearchSession(initial: CurrentSearch) {
 
   function update(changes: Partial<CurrentSearch>) {
     stop();
-    const snapshot = current.current;
-    const filters = { ...snapshot.filters, ...changes };
-    save({
-      ...snapshot, filters, activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks), results: undefined,
-    });
+    save(editSearch(current.current, changes));
   }
 
   function removeActivity(activity: string) {
@@ -80,7 +89,7 @@ export function useSearchSession(initial: CurrentSearch) {
   function reset() {
     active.current?.abort();
     active.current = null;
-    save({ filters: initial, activityChecks: [], turns: [], draft: "", open: false, streaming: false });
+    save(freshSession(initial));
     try {
       sessionStorage.removeItem(storageKey);
     } catch {
@@ -123,7 +132,7 @@ export function useSearchSession(initial: CurrentSearch) {
     if (active.current !== controller) return;
     const snapshot = current.current;
     if (event.type === "search_updated") {
-      save({ ...snapshot, filters: event.filters, results: event.results, activityChecks: event.activityChecks ?? [] });
+      save(applySearchUpdate(snapshot, event));
     } else if (event.type === "text_delta" || event.type === "source") {
       const turns = [...snapshot.turns];
       const last = turns.length - 1;
