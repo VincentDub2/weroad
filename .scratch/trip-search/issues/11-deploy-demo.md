@@ -19,3 +19,7 @@ Target: Day 4
 [Back to the V1 plan](../spec.md#implementation-tickets)
 
 ## Comments
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Check the revised chat and return to search on the deployed build.

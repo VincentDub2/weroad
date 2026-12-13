@@ -5,7 +5,7 @@ import type { Alternative } from "@/app/catalog/alternatives";
 import { defaultLimits, streamFaqTurn } from "@/lib/faq/agent";
 import type { ChatEvent } from "@/lib/faq/chat-events";
 import { gatewayOptions } from "@/lib/faq/gateway";
-import { simulatedGateway } from "@/lib/faq/gateway.fixture";
+import { fixtureArgs, simulatedGateway } from "@/lib/faq/gateway.fixture";
 import type { ChatHistory } from "@/lib/faq/search-context";
 import { key, type Candidate, type Outcome } from "./grade";
 import type { Step } from "./scenarios";
@@ -14,13 +14,13 @@ export type Session = Pick<Outcome, "filters" | "checks"> & { history: ChatHisto
 export type Usage = { input: number; output: number };
 
 function scriptedModel(step: Step) {
-  const gateway = simulatedGateway((_, call) => {
+  const gateway = simulatedGateway(({ messages }, call) => {
     const reply = step.script?.[call - 1];
     if (!reply) throw new Error("End of fixture stream");
     if (typeof reply === "string") return [{ role: "assistant", content: reply }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: "call-" + call, type: "function",
-      function: { name: reply.name, arguments: JSON.stringify(reply.args) },
+      function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
     }] }];
   });
   return new ChatOpenAI({

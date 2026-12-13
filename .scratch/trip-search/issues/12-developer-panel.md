@@ -26,3 +26,7 @@ Target: Day 4
 - A mixed February refinement and flights question reported the applied change and FAQ lookup. At €800, the exact Bali search excluded 490 departures by query, five by sales status, four by dates and one by budget. The separate €129 compromise left those counts unchanged.
 - The [production browser check](../../../scripts/check-demo.mjs) passed in Chromium at 1440 px and 390 px. The panel also passed at 320 px. Checks covered manual edits, conversation history, draft retention, refresh, reset, interrupted replies and trace link validation.
 - All 71 automated tests, 40 offline evaluation trials, lint, type checking and the production build passed. No live model or tracing service was used. The optional trace event used a fixture. [Ticket 13](13-optional-langfuse.md) covers real trace export.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Distinguish trips shown by `showTrips` from trips found or applied.

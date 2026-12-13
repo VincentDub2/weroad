@@ -3,7 +3,7 @@ import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
-import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
+import { applySearchUpdate, chatHistory, editSearch, freshSession } from "@/app/catalog/search-session";
 import { findActivityCandidates } from "@/lib/faq/activity-evidence";
 import { defaultLimits } from "@/lib/faq/agent";
 import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
@@ -22,6 +22,9 @@ type Turn = {
   recall: ReturnType<typeof recall>[];
   issues: Issue[];
   featured: string[];
+  shown?: string[];
+  expectedCards?: string[];
+  recoveredCards?: boolean;
   offers: string[];
   limits?: typeof defaultLimits;
   interruption?: string;
@@ -55,7 +58,7 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     if (step.edit) session = editSearch(session, step.edit);
     if (step.seed) session.activityChecks = structuredClone(step.seed);
     const { events, searches, explored, calls, usage, limits, providerError } = await play(step, {
-      filters: session.filters, checks: session.activityChecks, history: session.turns,
+      filters: session.filters, checks: session.activityChecks, history: chatHistory(session.turns),
     }, options);
     const interruption = events.find(e => e.type === "interrupted")?.reason;
     const issues: Issue[] = [];
@@ -79,11 +82,12 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
           exactMatches: event.results, alternatives: [], calls, sources: [], answer: "" }, step.expected));
       }
     }
-    if (step.question) session.turns.push({ question: step.question, answer: answer.slice(0, 4000), sources });
+    const shown = events.filter(e => e.type === "trips_shown").map(e => e.recommendations);
+    if (step.question) session.turns.push({ recommendations: shown[0], question: step.question, answer: answer.slice(0, 4000), sources });
     const search = (filters: CurrentSearch) => searchWithActivityChecks(catalog, filters, session.activityChecks);
     const display = searchWithAlternatives(search, session.filters);
     const result = {
-      filters: session.filters, checks: session.activityChecks, explored, calls, answer, sources: sources.map(e => e.url),
+      filters: session.filters, checks: session.activityChecks, explored, shown, calls, answer, sources: sources.map(e => e.url),
       exactMatches: session.results ?? display.exactMatches, alternatives: display.alternatives,
     };
     if (failed) {
@@ -93,6 +97,8 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     turns.push({
       action: step.question ?? (step.reset ? "Reset" : "Manual edit"), ms: elapsed(start),
       filters: session.filters, updates: updates.length, calls, usage, limits: step.question ? limits : undefined, interruption, recall: scores, issues,
+      recoveredCards: events.some(e => e.type === "tool_result" && e.tool === "showTrips" && e.recovered),
+      shown: shown.flatMap(group => group.trips.map(t => t.featuredDeparture.id)), expectedCards: step.shown,
       featured: result.exactMatches.map(t => t.featuredDeparture.id).sort(), offers: result.alternatives.map(offerLabel),
     });
     if (failed) break;
@@ -115,8 +121,18 @@ export function summarize(trials: Trial[]) {
   const usage = modelTurns.length && modelTurns.every(t => t.usage)
     ? modelTurns.reduce((u, t) => ({ input: u.input + t.usage!.input, output: u.output + t.usage!.output }), { input: 0, output: 0 })
     : null;
-  const stages: Issue["stage"][] = ["retrieval", "evidence", "state", "filtering", "provider", "application"];
+  const stages: Issue["stage"][] = ["retrieval", "evidence", "state", "presentation", "filtering", "provider", "application"];
+  const scored = turns.filter(t => !t.issues.some(i => i.stage === "provider" || i.stage === "application"));
+  function score(steps: Turn[], ...stages: Issue["stage"][]) {
+    return { passed: steps.filter(t => !t.issues.some(i => stages.includes(i.stage))).length, total: steps.length };
+  }
   return {
+    checks: {
+      searchAndRetrieval: score(scored, "retrieval", "evidence", "filtering"),
+      searchState: score(scored.filter(t => t.filters), "state"),
+      presentation: score(scored.filter(t => t.expectedCards !== undefined), "presentation"),
+    },
+    recoveredDisplays: turns.filter(t => t.recoveredCards).length,
     trials: trials.length, passed: trials.filter(t => !t.skippedSteps && t.turns.every(s => !s.issues.length)).length,
     turns: turns.length, passedTurns: turns.filter(t => !t.issues.length).length,
     skippedSteps: trials.reduce((n, t) => n + t.skippedSteps, 0),

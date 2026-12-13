@@ -32,6 +32,11 @@ test("offline trials pass, count recovery and leave live work unrun", async () =
   assert.deepEqual(report.trials.flatMap(t => t.turns.flatMap(s => s.issues)), []);
   assert.ok(report.unrun.live.includes("budget-snorkeling"));
   assert.equal(report.summary.blockers, 0);
+  assert.deepEqual(report.summary.checks.presentation, { passed: 10, total: 10 });
+  const readOnly = report.trials.find(t => t.id === "hypothetical")!.turns[2];
+  assert.deepEqual(readOnly.shown, ["15-9"]);
+  assert.deepEqual(readOnly.featured, ["13-9"]);
+  assert.equal(readOnly.updates, 0);
   assert.ok(report.summary.recall.first < report.summary.recall.cumulative);
   assert.equal(report.summary.recall.cumulative, report.summary.recall.total);
   for (const id of ["budget-snorkeling", "budget-snorkelling"]) {
@@ -144,4 +149,18 @@ test("the search and follow-up survive a failing trace callback with no extra up
     ({ featured, filters, issues, updates }));
   assert.deepEqual(outcomes(failing), outcomes(baseline));
   assert.deepEqual(failing.turns.map(s => s.updates), [0, 1, 0, 1]);
+});
+
+test("incorrect, missing or unsolicited cards fail presentation independently of search and state", () => {
+  const featuredDeparture = trips.find(t => t.id === 15)!.scheduledDepartures.find(d => d.id === "15-9")!;
+  const shown = [{ filters: initial, trips: [{ id: 15, featuredDeparture }] }];
+  const step = { expected: initial, shown: ["15-9"] };
+  assert.deepEqual(grade(step, { ...blank, shown }), []);
+  assert.deepEqual(grade(step, blank).map(i => i.stage), ["presentation"]);
+  for (const want of [[], ["15-10"]]) {
+    assert.deepEqual(grade({ ...step, shown: want }, { ...blank, shown }).map(i => i.stage), ["presentation"]);
+  }
+  const closed = trips.find(t => t.id === 15)!.scheduledDepartures.find(d => d.id === "15-7")!;
+  assert.ok(grade(step, { ...blank, shown: [{ filters: initial, trips: [{ id: 15, featuredDeparture: closed }] }] })
+    .some(i => i.blocker === "15-7"));
 });

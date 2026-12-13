@@ -9,10 +9,11 @@ import {
   keepActivityChecks, searchWithActivityChecks, type ActivityChecks,
 } from "@/app/catalog/activity-checks";
 import { findActivityCandidates, mergeActivityChecks, validateActivityEvidence } from "./activity-evidence";
-import { timeTool, type ChatEvent, type ToolResult } from "./chat-events";
+import { timeTool, type ChatEvent, type Recommendations, type ToolResult } from "./chat-events";
 import { applySearchChanges, searchChangesSchema } from "./search-context";
 
 const searchCatalog = createTripSearch(trips);
+const titles = new Map(trips.map(trip => [trip.id, trip.title]));
 
 // Report the changed dimensions, never the model's raw tool arguments.
 function changedFields(before: CurrentSearch, after: CurrentSearch, reviewed = false) {
@@ -44,6 +45,9 @@ export function tripTools(
   let current = initialSearch;
   let checks = keepActivityChecks(current.requiredActivities, initialChecks);
   const retrievedByActivity = new Map<string, Set<number>>();
+  const resultSets = new Map<string, Recommendations>();
+  let presented = false;
+  let recovering = false;
   const inspectedTrips = new Set<number>();
   const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
 
@@ -51,11 +55,17 @@ export function tripTools(
     const exclusions: Exclusions = {};
     const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters, exclusions);
     const count = results.length;
+    const resultSetId = crypto.randomUUID();
+    const ranked = summarize(results);
+    resultSets.set(resultSetId, {
+      filters,
+      trips: ranked.map(({ id, featuredDeparture, activityEvidence }) => ({ id, featuredDeparture, activityEvidence })),
+    });
     return {
       results,
       inspection: { fields: changedFields(current, filters, reviewed), exclusions, alternatives: alternatives.length },
       output: {
-        filters, results: summarize(results), count, alternatives,
+        resultSetId, filters, results: ranked, count, alternatives,
         activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
       },
     };
@@ -86,7 +96,7 @@ export function tripTools(
     },
     {
       name: "searchTrips",
-      description: "Explore up to three top-ranked trips. Uses the current search plus optional hypothetical changes. Pass {} to explore the current search. For activity evidence, pass activitySearch with one activity label and a BM25 query. It searches the entire catalog independently of other constraints. Reformulate to check variants. This never updates the traveler's search. Null temporarily clears an optional filter. Use YYYY-MM-DD or a relative month preset, not both.",
+      description: "Explore up to three top-ranked trips. Results are private until you call showTrips with the returned resultSetId and your chosen tripIds. Uses the current search plus optional hypothetical changes. Pass {} to explore the current search. For activity evidence, pass activitySearch with one activity label and a BM25 query. It searches the entire catalog independently of other constraints. Reformulate to check variants. This never updates the traveler's search. Null temporarily clears an optional filter. Use YYYY-MM-DD or a relative month preset, not both.",
       schema: searchChangesSchema.extend({
       activitySearch: z.strictObject({
         activity: activityNameSchema,
@@ -145,5 +155,58 @@ export function tripTools(
     },
   );
 
-  return { tools: [explore, details, update], dates: resolveDates(initialSearch) };
+  const show = tool(
+    ({ resultSetId, tripIds }) => {
+      const { report, reject } = timeTool("showTrips", emit);
+      if (presented) return reject("This reply already has cards.");
+      const set = resultSets.get(resultSetId);
+      if (!set) return reject("Use a resultSetId from this turn.");
+      const selected: Recommendations["trips"] = [];
+      for (const id of tripIds) {
+        const trip = set.trips.find(t => t.id === id);
+        if (!trip || selected.includes(trip)) return reject("Select distinct IDs from this result set.");
+        if (trip.featuredDeparture.seatsLeft < current.partySize) {
+          return reject("Search again for departures with room for the current party.");
+        }
+        selected.push(trip);
+      }
+      requireTime();
+      presented = true;
+      emit({ type: "trips_shown", recommendations: { filters: set.filters, trips: selected } });
+      report(selected.length, recovering ? { recovered: true } : {});
+      return { shown: tripIds };
+    },
+    {
+      name: "showTrips",
+      description: "Display cards once in this reply. Copy resultSetId and one to three distinct IDs in display order from the results of one searchTrips or updateSearchFilters call this turn. Never use activity candidates or alternative IDs. Does not change filters.",
+      schema: z.strictObject({ resultSetId: z.string(), tripIds: z.array(z.int().positive()).min(1).max(3) }),
+    },
+  );
+
+  // Some models list priced trips instead of calling showTrips. Require the whole
+  // list to identify one result set. A title alone cannot distinguish departures.
+  async function showListedTrips(reply: string) {
+    const rows = [...reply.matchAll(/^\s*(?:\d+[.)]|[-*•])\s+(.+)$/gm)]
+      .map(match => match[1].replaceAll("**", "").trim());
+    if (!rows.length || rows.length > 3) return;
+
+    const matches = [];
+    for (const [resultSetId, set] of resultSets) {
+      const selection = rows.map(row => set.trips.find(t => row.startsWith(titles.get(t.id)!)));
+      if (selection.every(t => t !== undefined)) matches.push({ resultSetId, selection });
+    }
+    if (matches.length !== 1) return;
+    const { resultSetId, selection } = matches[0];
+    const tripIds = selection.map(t => t.id);
+    if (new Set(tripIds).size !== rows.length) return;
+    for (const [index, row] of rows.entries()) {
+      const prices = [...row.matchAll(/€\s*(\d+(?:,\d{3})*)(?![\d.,]\d)/g)];
+      if (prices.length !== 1 || Number(prices[0][1].replaceAll(",", "")) !== selection[index].featuredDeparture.priceEur) return;
+    }
+
+    recovering = true;
+    await show.invoke({ resultSetId, tripIds });
+  }
+
+  return { tools: [explore, details, update, show], dates: resolveDates(initialSearch), showListedTrips };
 }

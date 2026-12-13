@@ -12,6 +12,10 @@ async function main() {
     console.log("Per-turn limits", report.limits);
     console.log(summary.passed + "/" + summary.trials, "trials passed,", summary.passedTurns + "/" + summary.turns,
       "steps passed,", summary.skippedSteps, "skipped");
+    for (const [area, score] of Object.entries(summary.checks)) {
+      console.log(area, score.passed + "/" + score.total);
+    }
+    console.log("Recovered card displays", summary.recoveredDisplays);
     const { first, cumulative, total } = summary.recall;
     if (total) console.log("Passage recall", first + "/" + total, "first query,", cumulative + "/" + total, "cumulative");
     console.log(summary.latencyMs, "ms,", summary.modelCalls, "model calls, token usage", summary.usage ?? "unknown",

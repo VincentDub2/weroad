@@ -31,3 +31,7 @@ Target: Day 4
 - [Run instructions](../../../README.md), [design choices](../../../docs/choices.md) and [workflow notes](../../../ai-logs/README.md) link the configuration, prompts and implementation history. No hosted URL was available. [Ticket 11](11-deploy-demo.md) covers deployment.
 - A clean worktree from `cb48b3d` passed installation on Node.js 24.22.3 and npm 11.19.1, lint, type checking, all 68 tests, all 40 offline trials and the production build. Development and production both served the trip finder.
 - The [browser replay and interview exercise](../../../docs/demo-checks.md) record all four checks at 1440 px and 390 px, missing-key behavior, the isolated ranking change and remaining limits. The browser used scripted replies. A separate live FAQ smoke test passed with Qwen and a matching source.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Use the revised browser demo to check inline recommendations, historical departures and returning to search.

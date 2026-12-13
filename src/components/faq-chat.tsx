@@ -1,32 +1,28 @@
 "use client";
 
-import { ArrowUp, ExternalLink, MessageCircle, Square, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
+import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/faq/chat-events";
 import { Button } from "@/components/ui/button";
-import { interruptedMessage, type SearchSession } from "@/app/catalog/search-session";
+import type { SearchSession } from "@/app/catalog/use-search-session";
+import { interruptedMessage } from "@/app/catalog/search-session";
 
-const suggestions = ["Help me find a trip", "Are flights included?"];
-
-export function FaqChat({ chat, children, inspector, onClose }: {
+export function FaqChat({ chat, renderRecommendations, inspector }: {
   chat: SearchSession;
-  children: ReactNode;
+  renderRecommendations: (cards: Recommendations) => ReactNode;
   inspector: ReactNode;
-  onClose: () => void;
 }) {
   const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
-  const transcript = useRef<HTMLDivElement>(null);
+  const followReply = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const element = scroller.current;
-    if (element && transcript.current) {
-      element.scrollTop = transcript.current.offsetHeight - element.clientHeight;
-    }
-  }, [turns, pending]);
+    if (element && followReply.current) element.scrollTop = element.scrollHeight;
+  }, [turns, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -45,6 +41,7 @@ export function FaqChat({ chat, children, inspector, onClose }: {
 
   async function send(question: string) {
     if (availability !== true || !question.trim()) return;
+    followReply.current = true;
     const turn = start(question.trim());
     if (!turn) return;
     const { controller, sessionId, currentSearch, history, activityChecks } = turn;
@@ -90,6 +87,7 @@ export function FaqChat({ chat, children, inspector, onClose }: {
           type="button"
           className="cursor-pointer rounded-full bg-[#d62643] text-white hover:bg-[#b81d36]"
           onClick={() => {
+            followReply.current = true;
             setAvailability(null);
             setOpen(true);
             requestAnimationFrame(() => panel.current?.focus());
@@ -103,39 +101,38 @@ export function FaqChat({ chat, children, inspector, onClose }: {
           ref={panel}
           tabIndex={-1}
           aria-labelledby="trip-chat-title"
-          className="flex h-[min(34rem,75dvh)] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-950 shadow-sm focus-visible:outline-2 focus-visible:outline-rose-700"
+          className="flex min-h-0 flex-1 flex-col outline-none"
         >
-          <div className="flex items-start gap-3 border-b border-slate-100 px-5 py-5">
-            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700">
-              <MessageCircle aria-hidden="true" size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 id="trip-chat-title" className="text-base font-bold tracking-tight">WeRoad trip assistant</h2>
-              <p className="mt-0.5 text-sm text-slate-600">Find trip ideas, change your search or ask a question.</p>
-            </div>
+          <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-3 sm:px-7">
             <Button
               type="button"
               variant="ghost"
-              size="icon"
-              aria-label="Close chat"
-              className="shrink-0 cursor-pointer rounded-full"
+              className="cursor-pointer rounded-full"
               onClick={() => {
                 setOpen(false);
-                onClose();
                 requestAnimationFrame(() => trigger.current?.focus());
               }}
             >
-              <X aria-hidden="true" size={19} />
+              <ArrowLeft aria-hidden="true" /> Back to search
             </Button>
-          </div>
+            <h1 id="trip-chat-title" className="text-right text-sm font-bold tracking-tight sm:text-base">
+              <span className="text-[#b91f38]">WeRoad</span> trip assistant
+            </h1>
+          </header>
 
-          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div
+            ref={scroller}
+            onScroll={event => {
+              const el = event.currentTarget;
+              followReply.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+            }}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          >
             <div
-              ref={transcript}
               aria-label="Conversation"
               role="log"
               aria-live={pending ? "off" : "polite"}
-              className="space-y-5 px-4 py-4 sm:px-5 sm:py-5"
+              className="mx-auto max-w-3xl space-y-9 px-4 py-6 sm:px-6 sm:py-10"
             >
               {availability === false && (
                 <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
@@ -144,33 +141,20 @@ export function FaqChat({ chat, children, inspector, onClose }: {
                 </div>
               )}
               {availability === "error" && (
-                <p role="status" className="text-sm text-slate-600">Chat is unavailable right now. Reopen this panel to try again.</p>
+                <p role="status" className="text-sm text-slate-600">Chat is unavailable right now. Reopen chat to try again.</p>
               )}
               {availability === null && <p role="status" className="text-sm text-slate-600">Checking chat availability…</p>}
-              {availability === true && turns.length === 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {suggestions.map((question) => (
-                    <button
-                      key={question}
-                      type="button"
-                      className="cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-rose-700"
-                      onClick={() => void send(question)}
-                    >
-                      {question}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {turns.map(({ question, answer, sources, status }, index) => (
-                <div key={index} className="flex flex-col gap-3">
-                  <p className="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2.5 text-sm wrap-break-word text-white">
+              {turns.map(({ question, answer, sources, status, recommendations }, index) => (
+                <div key={index} className="flex flex-col gap-4">
+                  <p className="max-w-[85%] self-end rounded-3xl bg-[#f3f5f8] px-5 py-3 leading-6 wrap-anywhere">
                     <span className="sr-only">You asked. </span>{question}
                   </p>
                   {answer && (
-                    <p className="max-w-[95%] self-start rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-3 text-sm leading-6 wrap-break-word whitespace-pre-wrap text-slate-800">
+                    <p className="max-w-prose self-start leading-7 wrap-anywhere whitespace-pre-wrap">
                       <span className="sr-only">WeRoad assistant. </span>{answer}
                     </p>
                   )}
+                  {recommendations && renderRecommendations(recommendations)}
                   {sources.map((source) => (
                     <a
                       key={source.url}
@@ -190,13 +174,18 @@ export function FaqChat({ chat, children, inspector, onClose }: {
                 </div>
               ))}
             </div>
-            {children && <div className="catalog-chat-results px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>}
           </div>
           <div aria-live="polite" className="sr-only">
             {!pending && turns.at(-1)?.answer}
           </div>
+          {availability === true && !turns.length && (
+            <div className="mb-6 px-5 text-center">
+              <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">What’s on your travel wish list?</h2>
+              <p className="mt-2 text-slate-600">Tell me what you’d love to do, or ask about a trip.</p>
+            </div>
+          )}
           <form
-            className="flex items-center gap-2 border-t border-slate-100 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            className="mx-auto flex w-[calc(100%-2rem)] max-w-[45rem] items-center gap-2 rounded-[2rem] border border-slate-300 bg-white p-2 pl-5 shadow-sm focus-within:ring-2 focus-within:ring-rose-700"
             onSubmit={(event) => {
               event.preventDefault();
               void send(draft);
@@ -205,9 +194,9 @@ export function FaqChat({ chat, children, inspector, onClose }: {
             <label htmlFor="faq-question" className="sr-only">Your question</label>
             <input
               id="faq-question"
-              className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 py-2.5 text-base focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-70 sm:text-sm"
+              className="min-w-0 flex-1 py-2 text-base outline-none disabled:opacity-70"
               type="text"
-              placeholder="Ask a question"
+              placeholder="Ask about your next trip"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               maxLength={maxQuestionLength}
@@ -229,9 +218,11 @@ export function FaqChat({ chat, children, inspector, onClose }: {
               </button>
             )}
           </form>
+          <p className="mt-2 text-center text-xs text-slate-500">Prices and availability are simulated.</p>
+          {!turns.length && availability === true && <div className="flex-1" />}
         </section>
       )}
-      {open && inspector}
+      {open && <div className="mx-auto max-h-[35dvh] w-full max-w-3xl overflow-y-auto px-4 pb-2">{inspector}</div>}
     </aside>
   );
 }

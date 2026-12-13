@@ -29,6 +29,8 @@ Each report includes the model, prompt hash, source hashes for the runner, grade
 
 The [runner](../src/evals/state.ts) starts each conversation and strategy in a clean session on 16 October 2026. It alternates which strategy goes first. Manual edits apply locally without a model call. Each strategy receives the same [labeled questions](../src/evals/scenarios.ts) and fixed past replies, even if an earlier prediction differed. The model never receives expected filters or future turns. A shared, offline four-step control checks partial activity evidence across manual edits and reset.
 
+Since the original run, [ticket 16](../.scratch/trip-search/issues/16-conversational-trip-cards.md) has added explicit card requests to some shared questions. Reruns use the revised wording with the same filter labels.
+
 The comparison isolates filter decisions. It excludes retrieval, activity verification, free-form reply generation and the production tool loop. The [full evaluation suite](local-evaluations.md) covers those behaviors separately.
 
 ## Scoring

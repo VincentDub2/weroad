@@ -25,3 +25,7 @@ Target: Day 4
 - [Experiment design, commands and measurements](../../../docs/state-experiment.md) cover five paired conversations. Offline runs passed 15 chat decisions and 13 manual edits per strategy, plus the shared partial evidence control.
 - The live run attempted 30 calls with no retries. The provider failed on 24. Only the two chat turns in `manual-clear` had valid results on both sides. Both preserved the budget removal. A retained January, while C correctly switched to February.
 - The comparison is inconclusive across the full set. V1 continues to validate proposed changes against the application-managed search.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+The state experiment reuses the questions in `manual-clear`, `bali-recovery` and `hypothetical`. Those questions now specify when to show cards. The expected filters and scoring stay the same. Treat previous live measurements as historical because the inputs changed.

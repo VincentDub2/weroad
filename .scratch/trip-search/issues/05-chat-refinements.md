@@ -35,3 +35,7 @@ Target: Day 2
 - Chromium at 1440 × 900 and 320 × 640 exercised both interruption timings in development and production against the Next.js route and a deterministic local provider. The January filters and cards survived the first failure. The February filters and €929 card survived the second. Both failures displayed an interruption notice. The browser journey also checked that a manual edit discarded an in-flight reply, that removing the cap made no chat request and persisted through the next turn, and that refresh restored the current search, conversation, FAQ link and draft. Reset cleared the session across another refresh.
 - The production browser check without a model key displayed the setup instructions and still let travelers search Bali and open its available departures on desktop and mobile.
 - Node.js 24.22.3 passed 16 chat route tests and all 43 tests. Type checking, ESLint, the production build and `git diff --check` passed. Live Qwen behavior was outside this fixture run.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+Keep applied filters and catalog results together. Only `trips_shown` adds cards to a reply.

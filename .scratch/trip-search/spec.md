@@ -16,7 +16,7 @@ Both travelers need to see what fits, understand what they would have to change 
 
 Start on the search page. Travelers can browse trips using text, dates, budget and party size, then open a conversation that already knows their current search. For a broad request, the assistant offers a few concrete ideas and asks one useful follow-up. Travelers can refine the results in chat or change a filter directly.
 
-Show the best matches in the conversation. Travelers can compare all matches, inspect available departures and follow the original trip link. When nothing fits, show the closest available alternatives, explain each compromise and let the traveler decide whether to change their search.
+Keep filters and the full results list on the search page. In chat, the assistant can attach trip cards to a reply when it recommends trips. Earlier cards stay with their replies as the search changes. Travelers can inspect available departures from either view. When nothing fits, explain the closest available alternatives and let the traveler decide which constraint to change.
 
 ## User Stories
 
@@ -28,7 +28,7 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 4. As a traveler, I want the assistant to use my existing search, so that I can ask a follow-up without retyping my filters.
 5. As a traveler, I want to distinguish a requirement from a preference, so that a nice-to-have does not hide a suitable trip.
 6. As a traveler, I want to replace only the month or budget I mention, so that my other requirements stay intact.
-7. As a traveler, I want to see and edit my active filters after a chat reply, so that I can correct a misunderstanding.
+7. As a traveler, I want to return to search and edit the filters the assistant applied, so that I can correct a misunderstanding.
 8. As a traveler, I want a manual edit to affect the next reply, so that an earlier message cannot bring back a removed filter.
 9. As a traveler, I want to ask what a different month would cost, so that I can explore without changing my plans.
 10. As a traveler, I want to refresh the tab without losing my conversation, so that I can pick up where I left off.
@@ -50,7 +50,7 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 ### Compare and choose
 
 22. As a traveler, I want one card per trip with dates, price and seats left, so that I can compare distinct itineraries quickly.
-23. As a traveler, I want to see all matches alongside chat on desktop or in a full-screen list on mobile, so that I can compare them comfortably.
+23. As a traveler, I want to revisit earlier recommendations after changing my search, so that I can reconsider a trip or ask about it.
 24. As a traveler, I want my conversation, filters and unsent message preserved when I switch views, so that I can return to my question.
 25. As a traveler, I want to see the cheapest eligible departure first and inspect the others, so that I can choose between price and timing.
 26. As a traveler, I want to select an available departure and open its original trip page, so that I can check live details before booking.
@@ -77,12 +77,12 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 
 ### Eligibility and ranking
 
-- Apply the same availability rule before exposing any departure in search, tools, assistant replies, comparison, details or alternatives. It must still be upcoming, have enough seats for the whole party and have a sales status of `PLANNED`, `ALMOST_CONFIRMED`, `CONFIRMED` or `ALMOST_FULL`. A positive seat count cannot override an unavailable status.
+- Apply the same availability rule before exposing any departure in search, tools, assistant replies, details or alternatives. It must still be upcoming, have enough seats for the whole party and have a sales status of `PLANNED`, `ALMOST_CONFIRMED`, `CONFIRMED` or `ALMOST_FULL`. A positive seat count cannot override an unavailable status.
 - Assume one traveler and a per-person budget unless the traveler specifies otherwise. For an explicit group budget, compare the cost of the whole party with the cap.
 - Require a single departure to satisfy all departure constraints together. Treat the boundaries of a travel window as inclusive. For “I only have 19–24 October”, both the start and end must fit. For “leave in October”, check only the start.
 - Interpret hard constraints as conditions for an exact match and soft constraints as ranking preferences. Rank eligible trips using text relevance and applicable preferences, including existing mood scores. Keep scoring simple and explain the reasons for the result.
 - Feature the cheapest eligible departure on each trip card unless the traveler asks for another ordering, such as earliest departure. Show all eligible departures in details, with dates, price, remaining seats and a link to the original trip page.
-- Show the first three matching trips inline, or fewer if fewer qualify. The agent explains the engine’s ranked results. **Compare trips** opens all matches in the same order beside the chat on desktop or in a full-screen list on mobile. **Back to chat** restores inline cards. Both views share the current search, conversation and draft.
+- Let the assistant choose up to three validated trips for a reply. Keep the original order, featured departures and evidence with that reply. Recheck availability when opening a past recommendation, even if the trip has left the current results.
 
 ### Activity verification and retrieval
 
@@ -95,9 +95,17 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 ### Search state and streaming
 
 - The application owns the current search. Keep it, the conversation and the separate activity checks in React state and `sessionStorage` so they survive a refresh in the same tab. Reset clears them. Do not share verification across sessions.
-- Send the current search and relevant conversation history with each turn. Apply only validated changes. Omitted constraints survive, explicit removals clear them and the latest manual edits override earlier messages.
-- Use one streaming endpoint for conversational text and validated tool results. The frontend applies filters and cards together on a successful `search_updated` event. Partial arguments and hypothetical searches cannot change the current search. The final message can be plain text.
-- On validation failure, keep the previous search. If the reply fails after a successful update, keep the new filters and results and explain the interruption. This follows the streaming decision linked above.
+- Send the current search and recent conversation history with each turn. Include ordered references to past recommendations so the agent can resolve “the second one.” Omitted constraints survive, explicit removals clear them and the latest manual edits override earlier messages.
+- Keep one stream. Apply validated filters and catalog results immediately on `search_updated`. Only `trips_shown` attaches cards to the active reply. Hypothetical searches can produce cards without changing filters. A refinement can change filters without producing cards.
+- Preserve successful updates and any cards already received if a reply stops early. Explain the interruption. [Ticket 16](issues/16-conversational-trip-cards.md) revises the card display rule in [ADR 0001](../../docs/adr/0001-stream-search-updates.md) because the agent can run several searches before deciding what to recommend.
+
+### Implementation plan for conversational trip cards
+
+1. Keep `useSearchSession` and its synchronous state reference. Isolate pure session transitions and storage helpers. Leave request ownership, cancellation and timing in the hook. Preserve the functions the evaluation runner imports.
+2. Extend each turn with optional compact recommendations. Batch draft and streamed text writes to `sessionStorage` while keeping the UI immediate. Save confirmed changes promptly, flush pending writes on completion or page exit and cancel them on reset.
+3. Add `showTrips` to the existing agent. Require a turn-specific `resultSetId` and ordered trip IDs to distinguish multiple searches for the same trip. Update the prompt, event handling and developer panel.
+4. Use `session.open` to switch between search and chat. Reuse the card and departure picker. Remove filter controls, starter chips, permanent matches and comparison mode from chat.
+5. Evaluate search and retrieval, search state management and presentation decisions separately. Update the desktop and mobile demo, evaluations and streaming decision.
 
 ### Agent and tools
 
@@ -109,6 +117,7 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 |---|---|---|
 | `searchTrips` | Explore candidate trips, evidence and possible compromises. | None |
 | `updateSearchFilters` | Validate a requested refinement, run the shared search engine and return updated filters and results to the agent and frontend in one execution. | Apply a successful refinement |
+| `showTrips` | Attach selected trips from a validated result set to the current reply through `trips_shown`. | None |
 | `getTripDetails` | Retrieve itinerary evidence and available departures for one trip. | None |
 | `searchFaqs` | Search general and relevant destination FAQs with BM25. Cite the source when answering and acknowledge unsupported questions. | None |
 
@@ -117,7 +126,7 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 
 ### Observability and deployment
 
-- Keep Langfuse optional. Enable tracing only when configured. Missing credentials, an unavailable service or an export failure must leave all four tools functional. Keep credentials server-side.
+- Keep Langfuse optional. Enable tracing only when configured. Missing credentials, an unavailable service or an export failure must leave all tools functional. Keep credentials server-side.
 - After the core flow works, add a collapsible developer panel for the current search, hard and soft constraints, tool calls, result counts, exclusion reasons and timing. Read application events so the panel works without Langfuse. Link to a trace for detailed debugging, token usage and cost when available.
 - Target a Vercel demo with a configured model and usage limits. Verify the deployed production build serves the full catalog and supports a streamed refinement.
 
@@ -127,13 +136,13 @@ Show the best matches in the conversation. Travelers can compare all matches, in
 
 Test the outcomes travelers and callers can observe. Assert eligible departure IDs, filter changes, evidence, quoted prices and preservation of the current search. Avoid coupling tests to a particular wording, ranking formula or sequence of tool calls. The exceptions are explicit boundaries such as zero model calls on a manual edit.
 
-The repository currently has a scripted three-trip prototype and documented evaluation scenarios. There is no committed automated test suite or configured test runner. Reuse the catalog examples and approved interaction as references. Keep the tests independent of the throwaway prototype.
+Extend the existing tests, local evaluations and [browser demo](../../scripts/check-demo.mjs). Check the cards attached to each reply separately from the results of the current search.
 
 | Boundary | Checks | Model access |
 |---|---|---|
 | Search and retrieval results | Exercise the shared search engine with fixed dates and the catalog. Check availability, party size, price, dates, ranking, alternatives, relevant FAQ sources and trip evidence. | None |
 | Streamed chat turns | Replay traveler messages and manual edits through the same interface the UI uses. Check emitted updates, the current search, verifiable claims, partial failures and limits. | Local fixtures for deterministic cases. Configured model for live evaluations. |
-| Traveler journey | Exercise the four checks below on desktop and mobile. Verify comparison, draft retention, same-tab refresh, reset and the missing-key experience. These checks can run manually in V1. | Run ordinary search without credentials and verify the configured chat separately. |
+| Traveler journey | Exercise the four checks below on desktop and mobile. Verify switching views, historical cards, draft retention, same-tab refresh, reset and the missing-key experience. | Run ordinary search without credentials and verify the configured chat separately. |
 
 ### Acceptance checks against the hiring brief
 
@@ -143,7 +152,7 @@ Use the full sample catalog and the demo reference date. Start with one traveler
 |---|---|
 | Start from an existing search | Search for Bali on the page, set 1–31 January 2027 and a €1,000 cap, then open chat. The first turn uses all three inputs without asking for them again. |
 | Refine over several turns | Request a cooking class, then change the month to February. Keep Bali, the required class and the cap. The 3–10 February departure at €929 qualifies. |
-| Never show a sold-out departure | Exercise search, chat, comparison, details and alternatives with sold-out, unavailable and insufficient-seat fixtures. No ineligible departure may appear on any surface, including in generated text. |
+| Never show a sold-out departure | Exercise search, chat, historical card details and alternatives with sold-out, unavailable and insufficient-seat fixtures. No ineligible departure may appear on any surface, including in generated text. |
 | Recover from zero results | Lower the February cap to €800. Show the €929 option separately and explain the €129 gap. Preserve the cap until the traveler accepts the change. |
 
 **Release condition.** Any ineligible departure shown, including an alternative or a mention in assistant text, blocks release.
@@ -158,6 +167,7 @@ Use the full sample catalog and the demo reference date. Start with one traveler
 
 ## Out of Scope
 
+- Dedicated comparison mode, chat starter chips, separate chat filters and a new state management library. Revisit Zustand if a concrete need emerges.
 - Booking, authentication, live inventory integrations, multilingual support and production-scale infrastructure.
 - Databases, shared verification caches, memory across sessions, undo and background activity verification.
 - Multiple agents, a dedicated intent classifier, automatic model fallback, a fixed activity taxonomy and curated synonym lists.
@@ -167,9 +177,9 @@ Use the full sample catalog and the demo reference date. Start with one traveler
 
 ### Delivery priorities
 
-Protect the four acceptance checks, conventional search, FAQ answers, mandatory activity checks, chat and comparison, tests, representative evaluations and interview documentation. If time runs short, drop experiments first and reduce developer tooling next. Deployment, the developer panel and optional Langfuse integration are high priorities after the core flow works.
+Protect the four acceptance checks, conventional search, FAQ answers, mandatory activity checks, conversational recommendations, tests, representative evaluations and interview documentation. If time runs short, drop experiments first and reduce developer tooling next. Deployment, the developer panel and optional Langfuse integration are high priorities after the core flow works.
 
-The approved interaction is on the local branch `prototype/chat-comparison` at `f80b7e7`. That layout demo uses three sample trips, scripted responses and its own fixed date. The V1 implementation uses the full catalog and opens on the conventional search page.
+[Ticket 16](issues/16-conversational-trip-cards.md) supersedes the comparison layout and automatic inline cards from [ticket 08](issues/08-trip-comparison.md). Keep the earlier ticket and its verification results as a record of the original design.
 
 If time permits, compare application-managed state (C) with reconstruction from history and manual edits (A) in the evaluation runner. Replay identical conversations, including manual budget removal followed by a month change. Compare forgotten constraints, reappearing filters, token usage and latency. Keep reconstruction out of the application. Compare typo correction with BM25 separately.
 
@@ -202,5 +212,6 @@ Deliver and run the behavioral tests for each core ticket as part of that ticket
 | 4 | [13 Trace agent turns when Langfuse is configured](issues/13-optional-langfuse.md) | 05 | High |
 | 4 | [14 Compare two ways of retaining search state](issues/14-state-experiment.md) | 09 | If time permits |
 | 4 | [15 Test fuzzy matching against BM25](issues/15-typo-experiment.md) | 09 | If time permits |
+| Follow-up | [16 Keep trip recommendations in their original replies](issues/16-conversational-trip-cards.md) | 05, 08 | Core |
 
 The four brief requirements have direct coverage in tickets 03 and 05 for search context, 05 and 07 for refinements, 01 for availability, and 04 and 06 for alternatives. Tickets 09 and 10 verify these together.

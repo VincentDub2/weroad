@@ -57,3 +57,7 @@ NODE_PATH="$ticket08_playwright/node_modules" node .scratch/trip-search/issues/0
 ```
 
 For production, stop development and run `npm run build` followed by `npm run start -- --port 3108` with the same fixture environment. Repeat the browser command.
+
+### [Ticket 16](16-conversational-trip-cards.md) follow-up
+
+The comparison layout and its browser script are historical. The current demo checks cards in their original replies.
