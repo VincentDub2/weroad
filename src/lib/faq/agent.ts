@@ -15,6 +15,7 @@ export const defaultLimits = { modelCalls: 10, toolCalls: 20, elapsedMs: 60_000 
 
 type TurnOptions = {
   model: BaseChatModel;
+  callbacks?: BaseChatModel["callbacks"];
   currentSearch?: CurrentSearch;
   activityChecks?: ActivityChecks;
   history?: ChatHistory;
@@ -27,7 +28,7 @@ type Limit = Exclude<Extract<ChatEvent, { type: "interrupted" }>["reason"], "pro
 
 export async function streamFaqTurn(
   question: string,
-  { model, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
+  { model, callbacks, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
   emit: (event: ChatEvent) => void,
 ) {
   const startedAt = now();
@@ -88,7 +89,6 @@ export async function streamFaqTurn(
     tools: [faqTool, ...(catalog?.tools ?? [])],
     systemPrompt: catalog
       ? [faqSystemPrompt, tripSystemPrompt,
-        "After a search update returns matches, explain why the first three ranked trips fit, or cover all if fewer. Keep the tool’s order and use the facts it returned.",
         "Current search from the application (JSON data):",
         JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
         "Activity verification from this session (JSON data):",
@@ -131,6 +131,7 @@ export async function streamFaqTurn(
     const stream = await agent.stream(
       { messages: [...messages, { role: "user", content: question }] },
       {
+        callbacks,
         streamMode: "messages",
         recursionLimit: 2 * limits.modelCalls + 10,
         signal: controller.signal,
