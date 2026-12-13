@@ -24,7 +24,9 @@ Open chat and expand **Developer panel** below the composer. The current search 
 2. Set the budget to €800 manually. The current search shows zero trips. One February departure exceeds the budget. The panel counts each excluded departure once, under its first failed check.
 3. Ask “What would fit if I spent more?” An exploratory search leaves the cap intact. Expand **Excluded departures** under a tool to see the counts from that search.
 
-Tool timings measure execution on the server. Total time runs from submission to completion or interruption in the browser. The panel works without tracing. When a trace provider supplies an HTTPS link before the turn ends, **Open trace** appears for that turn. The browser check uses a fixture for this link.
+Tool timings measure execution on the server. Total time runs from submission to completion or interruption in the browser. The panel works without tracing. With [Langfuse configured](../README.md#optional-langfuse-tracing), choose **Open trace** on each turn. Look for two distinct traces with the same session ID. Refresh preserves the session and Reset starts a new one. The browser check uses a fixture for the link and disables external export.
+
+For an offline check, run `node --import tsx --test src/app/api/chat/route.test.ts`. It compares the same search and follow-up with tracing disabled and with a stalled export, an HTTP 503 and a network error. Each turn must apply precisely one change. A separate test checks model usage, cost, the private link and the fields allowed in the export.
 
 ## Results on 13 December 2026
 
@@ -39,7 +41,9 @@ The clean checkout used Node.js 24.22.3 and npm 11.19.1. Both viewport sizes pas
 
 A separate live run of `npm run test:live` asked “Are flights included?” Qwen called the FAQ tool and streamed 33 text chunks with the matching [flight policy](https://weroadsupport-travel.zendesk.com/hc/en-gb/articles/9841189586194-Are-flights-included). Chunk counts can vary.
 
-No release blocker surfaced in these checks. The browser used mobile emulation. Physical phones, the 11 live evaluation conversations, actual tracing and a hosted deployment remain unverified. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
+A scripted gateway and a production Next.js server sent two synthetic turns to Langfuse. Both private traces shared one session. Each contained a search update and two model generations with fixture token counts. No live model charges were incurred for this check.
+
+No release blocker surfaced in these checks. The browser used mobile emulation. Physical phones, the 11 live evaluation conversations and a hosted deployment remain unverified. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
 
 ## Rehearse a small ranking change
 

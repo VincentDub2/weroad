@@ -10,7 +10,7 @@ export function gatewayKey() {
   return process.env.AI_GATEWAY_API_KEY?.trim();
 }
 
-export function gatewayOptions(apiKey: string) {
+export function gatewayOptions(apiKey: string, { streamUsage = false } = {}) {
   return {
     model: new ChatOpenAI({
       apiKey,
@@ -19,7 +19,7 @@ export function gatewayOptions(apiKey: string) {
         baseURL: process.env.AI_GATEWAY_BASE_URL?.trim() || "https://ai-gateway.vercel.sh/v1",
       },
       streaming: true,
-      streamUsage: false,
+      streamUsage,
       maxRetries: 0,
     }),
     limits: {

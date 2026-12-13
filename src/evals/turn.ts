@@ -36,7 +36,7 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
   const explored: Departure[] = [];
   const details: Candidate[] = [];
   const searches = new Map<string, Candidate[][]>();
-  const live = apiKey && step.question ? gatewayOptions(apiKey) : undefined;
+  const live = apiKey && step.question ? gatewayOptions(apiKey, { streamUsage: true }) : undefined;
   const limits = { ...live?.limits ?? defaultLimits };
   if (step.interruption === "model_calls") limits.modelCalls = 1;
   if (step.interruption === "tool_calls") limits.toolCalls = 1;
@@ -46,7 +46,6 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
   const tokens = { input: 0, output: 0 };
   if (step.question) {
     const model = live?.model ?? scriptedModel(step);
-    model.streamUsage = !!live;
     const seen = new Set<string>();
     const callbacks: ChatOpenAI["callbacks"] = [{
       handleChatModelStart(_model, batches) {

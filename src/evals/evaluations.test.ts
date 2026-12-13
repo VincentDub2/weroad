@@ -97,7 +97,8 @@ test("the live adapter reports usage and cost when a local gateway supplies toke
   process.env = { ...env, AI_GATEWAY_API_KEY: "fixture", AI_GATEWAY_BASE_URL: "https://fixture.invalid/v1",
     EVAL_INPUT_USD_PER_MILLION: "1", EVAL_OUTPUT_USD_PER_MILLION: "3" };
   let call = 0;
-  globalThis.fetch = async () => {
+  globalThis.fetch = async (_, init) => {
+    assert.equal(JSON.parse(String(init?.body)).stream_options?.include_usage, true);
     call++;
     const delta = call === 1
       ? { role: "assistant", tool_calls: [{ index: 0, id: "flights", type: "function",
