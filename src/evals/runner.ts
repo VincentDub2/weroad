@@ -24,7 +24,6 @@ type Turn = {
   featured: string[];
   shown?: string[];
   expectedCards?: string[];
-  recoveredCards?: boolean;
   offers: string[];
   limits?: typeof defaultLimits;
   interruption?: string;
@@ -97,7 +96,6 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     turns.push({
       action: step.question ?? (step.reset ? "Reset" : "Manual edit"), ms: elapsed(start),
       filters: session.filters, updates: updates.length, calls, usage, limits: step.question ? limits : undefined, interruption, recall: scores, issues,
-      recoveredCards: events.some(e => e.type === "tool_result" && e.tool === "showTrips" && e.recovered),
       shown: shown.flatMap(group => group.trips.map(t => t.featuredDeparture.id)), expectedCards: step.shown,
       featured: result.exactMatches.map(t => t.featuredDeparture.id).sort(), offers: result.alternatives.map(offerLabel),
     });
@@ -132,7 +130,6 @@ export function summarize(trials: Trial[]) {
       searchState: score(scored.filter(t => t.filters), "state"),
       presentation: score(scored.filter(t => t.expectedCards !== undefined), "presentation"),
     },
-    recoveredDisplays: turns.filter(t => t.recoveredCards).length,
     trials: trials.length, passed: trials.filter(t => !t.skippedSteps && t.turns.every(s => !s.issues.length)).length,
     turns: turns.length, passedTurns: turns.filter(t => !t.issues.length).length,
     skippedSteps: trials.reduce((n, t) => n + t.skippedSteps, 0),

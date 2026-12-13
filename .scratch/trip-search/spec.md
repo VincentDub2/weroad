@@ -111,7 +111,7 @@ Keep filters and the full results list on the search page. In chat, the assistan
 
 - Start with Qwen4 35B A3B (`alibaba/qwen4-35b-a3b`) through Vercel AI Gateway. Configure the model and gateway through environment variables so OpenRouter can be evaluated later. Verify a streamed reply and a successful tool call early.
 - Use one LangChain agent with a short, version-controlled English system prompt. Cover the traveler’s goal, constraints, exploration versus filter changes, evidence, alternatives and tone. Keep tool guidance in the tool descriptions. The agent chooses tools and can address several requests in one message.
-- Enforce configurable ceilings of 10 model calls, 20 tool calls and 60 seconds per traveler turn. Stop at the first limit and preserve successful updates.
+- [Ticket 19](issues/19-native-execution-middleware.md) adopts independent limits of 10 logical model calls and 20 tool calls per traveler turn, with one native request retry per generation and a 60-second deadline. Keep the ceilings configurable. Reject an action or tool batch that exceeds its budget and preserve successful updates.
 
 | Tool | Responsibility | Effect on current search |
 |---|---|---|
@@ -215,5 +215,6 @@ Deliver and run the behavioral tests for each core ticket as part of that ticket
 | Follow-up | [16 Keep trip recommendations in their original replies](issues/16-conversational-trip-cards.md) | 05, 08 | Core |
 | Follow-up | [17 Show inputs, outputs and error descriptions in Langfuse](issues/17-langfuse-trace-details.md) | 13 | High |
 | Follow-up | [18 Keep Back to search visible in long conversations](issues/18-chat-navbar.md) | 16 | High |
+| Follow-up | [19 Simplify agent execution with native LangChain limits and retries](issues/19-native-execution-middleware.md) | 02, 16 | High |
 
 The four brief requirements have direct coverage in tickets 03 and 05 for search context, 05 and 07 for refinements, 01 for availability, and 04 and 06 for alternatives. Tickets 09 and 10 verify these together.

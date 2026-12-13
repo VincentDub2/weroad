@@ -10,9 +10,9 @@ Each regular search or filter update returns a distinct `resultSetId`. For the d
 
 Attach that snapshot to the reply. Refreshing the tab restores it. A later filter edit changes the current search and leaves earlier replies intact. Check departure availability against the catalog when displaying historical options.
 
-## Recover an omitted card call
+## Require explicit card selection
 
-If the model writes a priced list without calling `showTrips`, the server can invoke the same tool once before finishing. It requires one to three distinct full titles in a numbered or bulleted list, one matching price per item and a single unambiguous result set from this turn. It uses catalog data for the cards. It skips recovery after an attempted `showTrips` call, on FAQ turns and for explicit text-only requests. The developer panel marks this path **Recovered**.
+[Ticket 19](../../.scratch/trip-search/issues/19-native-execution-middleware.md) removes the server fallback that inferred cards from titles and prices. It could turn a missed presentation decision into a passing evaluation and run a tool outside the agent’s budget. Only an explicit, validated `showTrips` call can attach cards. When the agent omits it, the reply remains text-only and an evaluation expecting cards fails presentation.
 
 ## Trade-off
 

@@ -71,6 +71,6 @@ This replaces the layout from ticket 08. Its browser checks document the previou
 
 ### Follow-up on missing hiking cards
 
-The “Help me” → “maybe hiking” replay reproduced a priced shortlist with no cards when the scripted model skipped `showTrips`. The server now recovers this case through the same validated tool, without a second model request or any search edits. The [streaming decision](../../../docs/adr/0001-stream-search-updates.md#recover-an-omitted-card-call) records when recovery applies.
+The “Help me” → “maybe hiking” replay reproduced a priced shortlist with no cards when the scripted model skipped `showTrips`. The original fix recovered cards from the priced list. [Ticket 19](19-native-execution-middleware.md) removed this fallback because it hid missed presentation decisions. The [streaming decision](../../../docs/adr/0001-stream-search-updates.md#require-explicit-card-selection) now requires an explicit tool call.
 
 The [endpoint regression](../../../src/app/api/chat/route.test.ts) verified departures `20-5`, `39-8` and `1-10`. Desktop and mobile Chromium showed Peru, Ecuador and Italy in order with the original “Nature” search and two travelers intact. All 87 tests, 40 offline trials and 10 browser checks passed. The original live trace was unavailable, so the exact cause in that session remains unconfirmed.

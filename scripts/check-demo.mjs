@@ -25,12 +25,9 @@ function gateway() {
     let reply = step?.script[tools.length];
     if (messages[start].content === "Help me") reply = "[TRIP] Any activities you’re interested in?";
     if (messages[start].content === "maybe hiking") {
-      reply = !tools.length ? { name: "searchTrips", args: { query: "hiking" } } : [
-        "Here are three options from your search:",
-        "1. **Peru 360°: Machu Picchu, Rainbow Mountain and Lake Titicaca** – from €2,189.",
-        "2. **Ecuador 360°: the Amazon, the Andes & Snorkeling the Galapagos Islands** – from €4,429.",
-        "3. **Italy Express: Naples and the Amalfi Coast** – from €719.",
-      ].join("\n");
+      if (!tools.length) reply = { name: "searchTrips", args: { query: "hiking" } };
+      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [20, 39, 1] } };
+      else reply = "Peru and Ecuador have longer hikes. Italy is a lighter option.";
     }
     if (messages[start].content === thailand) {
       if (!tools.length) reply = { name: "searchTrips", args: {} };
@@ -200,7 +197,7 @@ async function discovery(page) {
   await expect(cards.getByRole("heading")).toHaveText([/^Peru 360/, /^Ecuador 360/, /^Italy Express/]);
   await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
   await button("Developer panel").click();
-  await expect(page.getByRole("region", { name: "Search inspection" })).toContainText("Recovered");
+  await expect(page.getByRole("region", { name: "Search inspection" })).toContainText("Shown");
   await button("Back to search").click();
   await expect(page.getByRole("searchbox")).toHaveValue("Nature");
   await expect(travelers).toHaveValue("2");

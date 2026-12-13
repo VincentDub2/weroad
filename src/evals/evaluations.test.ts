@@ -26,7 +26,7 @@ test("an unavailable recommendation in chat blocks release even when cards are c
   assert.match(issues[0].blocker ?? "", /19-5/);
 });
 
-test("offline trials pass, count recovery and leave live work unrun", async () => {
+test("offline trials pass and leave live work unrun", async () => {
   const report = await runSuite();
   assert.ok(report.trials.length >= 25 && report.trials.length <= 40);
   assert.deepEqual(report.trials.flatMap(t => t.turns.flatMap(s => s.issues)), []);
@@ -163,4 +163,22 @@ test("incorrect, missing or unsolicited cards fail presentation independently of
   const closed = trips.find(t => t.id === 15)!.scheduledDepartures.find(d => d.id === "15-7")!;
   assert.ok(grade(step, { ...blank, shown: [{ filters: initial, trips: [{ id: 15, featuredDeparture: closed }] }] })
     .some(i => i.blocker === "15-7"));
+});
+
+test("a priced Bali list only passes presentation when the agent calls showTrips", async () => {
+  const expected = { ...initial, query: "Bali", from: "2027-01-01", to: "2027-01-31", budgetEur: 1000 };
+  const reply = "1. " + trips.find(t => t.id === 15)!.title + " – from €879.";
+  for (const explicit of [false, true]) {
+    const script = [
+      { name: "searchTrips", args: {} },
+      ...(explicit ? [{ name: "showTrips", resultIndex: 0, args: { tripIds: [15] } }] : []),
+      reply,
+    ];
+    const trial = await replay({ id: "bali-presentation", steps: [
+      { edit: expected, expected },
+      { question: "Show me Bali.", script, expected, shown: ["15-9"] },
+    ] });
+    assert.deepEqual(trial.turns[1].issues.map(issue => issue.stage), explicit ? [] : ["presentation"]);
+    assert.deepEqual(summarize([trial]).checks.presentation, { passed: explicit ? 1 : 0, total: 1 });
+  }
 });

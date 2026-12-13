@@ -31,7 +31,6 @@ export const toolResultSchema = z.object({
   exclusions: z.partialRecord(z.enum(exclusionReasons), z.int().nonnegative()).optional(),
   candidates: z.boolean().optional(),
   rejected: z.boolean().optional(),
-  recovered: z.boolean().optional(),
 });
 
 export type ToolResult = z.infer<typeof toolResultSchema>;

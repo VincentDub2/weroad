@@ -26,7 +26,7 @@ Across [40 offline trials](local-evaluations.md), initial queries retrieved 29 o
 
 ## Measure model cost and latency
 
-Qwen4 35B A3B through Vercel AI Gateway supports streaming and tool calls in the [live FAQ check](demo-checks.md). The configurable gateway lets reviewers compare models against identical scenarios. Each turn stops at the first configured call or elapsed-time limit. Those limits bound a single interaction and leave aggregate spend uncapped.
+Qwen4 35B A3B through Vercel AI Gateway supports streaming and tool calls in the [live FAQ check](demo-checks.md). The configurable gateway lets reviewers compare models against identical scenarios. [Ticket 19](../.scratch/trip-search/issues/19-native-execution-middleware.md) uses LangChain’s independent per-run model and tool limits. Exceeding either interrupts the reply. A shared deadline covers the whole turn. A single client retry can recover a temporary request failure before streaming starts. The [limits](../README.md#run-locally) bound each interaction and leave aggregate spend uncapped.
 
 The [runner](../src/evals/runner.ts) reports elapsed time and token usage when available. It estimates cost from separate input and output rates per million tokens. A scripted run measures local execution. Live latency and cost need repeated provider trials, including retries, failures and timeouts.
 

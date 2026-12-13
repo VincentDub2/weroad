@@ -16,7 +16,7 @@ NODE_PATH="$browser_dir/node_modules" node --import tsx scripts/check-demo.mjs
 
 Expect five passes at each width. The missing-key check confirms that the composer stays disabled and **Back to search** still shows Bali at €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand, replay a hiking recommendation and inspect a mixed search and FAQ turn.
 
-The hiking check starts with “Nature” and two travelers. “Help me” leads to a clarification with no cards. After “maybe hiking”, the scripted model lists three priced trips and skips the card tool. Verify that Peru, Ecuador and Italy appear in that order, the panel shows **Recovered** and the search stays unchanged.
+The hiking check starts with “Nature” and two travelers. “Help me” leads to a clarification with no cards. After “maybe hiking”, the scripted model searches for hiking and calls `showTrips` with that result set. Verify that Peru, Ecuador and Italy appear in that order, the panel shows **Shown** and the search stays unchanged. A separate [route test](../src/app/api/chat/route.test.ts) verifies that a priced list without the tool call stays text-only.
 
 ## Inspect a search turn
 

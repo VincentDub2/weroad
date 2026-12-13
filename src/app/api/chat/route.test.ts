@@ -45,11 +45,12 @@ test("the chat endpoint streams a sourced flight answer", async (t) => {
   assert.equal(events.at(-1)?.type, "done");
 });
 
-test("the chat endpoint signals an interrupted turn without sending provider details", async (t) => {
+test("authentication errors stop immediately without sending provider details", async (t) => {
   configureGateway(t, "fixture");
-  t.mock.method(globalThis, "fetch", async () => new Response("private provider details", { status: 403 }));
+  const provider = t.mock.method(globalThis, "fetch", async () => new Response("private provider details", { status: 401 }));
   const events = await readEvents(await POST(request()));
-  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "provider", status: 403 });
+  assert.equal(provider.mock.callCount(), 1);
+  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "provider", status: 401 });
   assert.doesNotMatch(JSON.stringify(events), /private provider details/);
 });
 
@@ -237,6 +238,66 @@ test("the assistant can ask a trip clarification before calling a tool", async (
   assert.equal(events.some((event) => event.type === "search_updated"), false);
 });
 
+for (const status of [503, 429]) {
+  test(`retries a transient HTTP ${status} once within the same logical generation`, async t => {
+    configureGateway(t, "fixture");
+    process.env.CHAT_MAX_MODEL_CALLS = "2";
+    const gateway = simulatedGateway((_, call) => call === 1
+      ? [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }]
+      : [{ role: "assistant", content: "Updated to February." }]);
+    let attempts = 0;
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (++attempts === 2) {
+        return Response.json({ error: { message: "Temporarily busy" } }, { status, headers: { "Retry-After": "1" } });
+      }
+      return gateway.fetch(input, init);
+    });
+    const events = await readEvents(await POST(searchRequest("Change to February")));
+    assert.equal(attempts, 3);
+    assert.equal(events.filter(e => e.type === "search_updated").length, 1);
+    assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Updated to February." }]);
+    assert.equal(events.at(-1)?.type, "done");
+  });
+}
+
+test("cancelling during retry backoff prevents a second request", async t => {
+  configureGateway(t, "fixture");
+  const controller = new AbortController();
+  const provider = t.mock.method(globalThis, "fetch", async () => {
+    setTimeout(() => controller.abort(), 50);
+    return new Response("Busy", { status: 503 });
+  });
+  const response = await POST(new Request(request(), { signal: controller.signal }));
+  assert.equal(await response.text(), "");
+  // The client's first randomized retry delay is at most two seconds.
+  await new Promise(resolve => setTimeout(resolve, 2100));
+  assert.equal(provider.mock.callCount(), 1);
+});
+
+test("a broken stream preserves the update, cards and partial text without replay", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
+    if (call === 2) {
+      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
+      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
+    }
+    return [{ role: "assistant", content: "Here is Bali." }];
+  });
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await gateway.fetch(input, init);
+    if (gateway.calls() < 3) return response;
+    const stream = (await response.text()).replace("[DONE]", JSON.stringify({ error: { message: "Broken stream" } }));
+    return new Response(stream, { headers: response.headers });
+  });
+  const events = await readEvents(await POST(searchRequest("Switch to February and show me Bali.")));
+  assert.equal(gateway.calls(), 3);
+  assert.equal(events.filter(e => e.type === "search_updated").length, 1);
+  assert.equal(events.filter(e => e.type === "trips_shown").length, 1);
+  assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Here is Bali." }]);
+  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "provider" });
+});
+
 for (const afterUpdate of [false, true]) {
   test(`signals provider interruption ${afterUpdate ? "after" : "before"} applying a search update`, async (t) => {
     configureGateway(t, "fixture");
@@ -244,11 +305,12 @@ for (const afterUpdate of [false, true]) {
       role: "assistant",
       tool_calls: [tripCall("updateSearchFilters", { changes: february })],
     }]);
-    t.mock.method(globalThis, "fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    const provider = t.mock.method(globalThis, "fetch", (input: RequestInfo | URL, init?: RequestInit) =>
       afterUpdate && gateway.calls() === 0
         ? gateway.fetch(input, init)
         : Promise.resolve(new Response("fixture failure", { status: 500 })));
     const events = await readEvents(await POST(searchRequest("Change to February")));
+    assert.equal(provider.mock.callCount(), afterUpdate ? 3 : 2);
     const applied = events.find((event) => event.type === "search_updated");
     if (afterUpdate) {
       assert.deepEqual(applied?.filters, { ...january, ...february });
@@ -396,6 +458,31 @@ test("the turn explains a model call limit separately from a provider error", as
   await readEvents(await POST(searchRequest("Find Bali.")));
   const [turn] = readTrace();
   assert.match(turn.status_message, /model call limit/);
+});
+
+test("a tool limit preserves an earlier update and rejects the next batch before it can change the search", async t => {
+  const gateway = simulatedGateway((_, call) => [{
+    role: "assistant",
+    tool_calls: call === 1 ? [tripCall("updateSearchFilters", { changes: february })] : [
+      tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }),
+      tripCall("searchTrips", {}, 1),
+    ],
+  }]);
+  const readTrace = captureTrace(t, gateway.fetch);
+  process.env.CHAT_MAX_TOOL_CALLS = "2";
+  const events = await readEvents(await POST(searchRequest("Switch to February and lower my budget.")));
+  assert.deepEqual(events.filter(e => e.type === "search_updated").map(e => e.filters), [{ ...january, ...february }]);
+  assert.equal(events.filter(e => e.type === "tool_result").length, 1);
+  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "tool_calls" });
+  assert.match(readTrace()[0].status_message, /tool call limit/);
+});
+
+test("the turn deadline covers retry backoff and reports an elapsed interruption", async t => {
+  const readTrace = captureTrace(t, async () => new Response("Busy", { status: 503 }));
+  process.env.CHAT_MAX_ELAPSED_MS = "100";
+  const events = await readEvents(await POST(request()));
+  assert.deepEqual(events.at(-1), { type: "interrupted", reason: "elapsed" });
+  assert.match(readTrace()[0].status_message, /time limit/);
 });
 
 test("a rejected tool explains its own failure even if the agent recovers", async t => {
@@ -561,6 +648,20 @@ test("showTrips selects the requested Bali result set even after searching anoth
   }
 });
 
+test("an incomplete showTrips argument cannot publish cards even with a valid selection", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    const { resultSetId } = JSON.parse(messages.at(-1)!.content);
+    const partial = JSON.stringify({ resultSetId, tripIds: [15] }).slice(0, -1);
+    return [{ role: "assistant", tool_calls: [tripCall("showTrips", partial)] }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("Show me Bali.")));
+  assert.equal(events.at(-1)?.type, "interrupted");
+  assert.ok(!events.some(e => e.type === "trips_shown"));
+});
+
 test("showTrips rejects stale, mismatched and duplicate choices and presents only once", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway(({ messages }, call) => {
@@ -613,7 +714,7 @@ test("an earlier result set cannot offer too few seats after a party size update
   assert.equal(events.filter(e => e.type === "trips_shown").length, 0);
 });
 
-test("maybe hiking presents the advertised options when the model lists trips without a showTrips call", async t => {
+test("maybe hiking stays text-only when the model omits showTrips", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_, call) => call === 1
     ? [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "hiking" })] }]
@@ -631,9 +732,9 @@ test("maybe hiking presents the advertised options when the model lists trips wi
   assert.equal(events.at(-1)?.type, "done");
   assert.ok(!events.some(e => e.type === "search_updated"));
   assert.equal(gateway.calls(), 2);
-  assert.ok(events.some(e => e.type === "tool_result" && e.tool === "showTrips" && e.recovered));
-  assert.deepEqual(events.filter(e => e.type === "trips_shown").flatMap(e =>
-    e.recommendations.trips.map(t => t.featuredDeparture.id)), ["20-5", "39-8", "1-10"]);
+  assert.ok(events.some(e => e.type === "text_delta" && e.text.includes("Peru")));
+  assert.ok(!events.some(e => e.type === "tool_result" && e.tool === "showTrips"));
+  assert.ok(!events.some(e => e.type === "trips_shown"));
 });
 
 test("a priced list cannot bypass an explicit text-only request, rejected selection or ambiguous search", async t => {

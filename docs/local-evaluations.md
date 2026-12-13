@@ -23,7 +23,7 @@ npm run eval:live -- budget-snorkeling
 npm run --silent eval:live -- all --json > /tmp/weroad-live.json
 ```
 
-Choose one ID from the offline report's unrun list or explicitly request `all`. All 12 live conversations together contain 23 traveler messages. Default limits are 10 model calls, 20 tool calls and 60 seconds per message. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
+Choose one ID from the offline report's unrun list or explicitly request `all`. All 12 live conversations together contain 23 traveler messages. Default limits are 10 logical generations, 20 tool calls and 60 seconds per message. The live chat client can make two HTTP attempts per generation. The report counts logical generations. The separate state comparison keeps its one-attempt rule. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
 
 The report records the configured model, prompt hash, limits, elapsed milliseconds, model calls and token usage. Set both `EVAL_INPUT_USD_PER_MILLION` and `EVAL_OUTPUT_USD_PER_MILLION` to estimate USD from input and output tokens. Missing rates or incomplete usage leave the cost unknown. The estimate excludes any separate fees or discounts.
 
@@ -47,7 +47,7 @@ The CLI and JSON `summary.checks` report three outcomes. Each row counts steps t
 | Search state management | 71/71 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
 | Presentation decisions | 10/10 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
 
-Check `recoveredDisplays` in the summary and `recoveredCards` on each turn to distinguish server recovery from an explicit model call. Presentation scoring measures the cards the traveler received.
+Only a successful agent call to `showTrips` can produce `trips_shown`. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without that call. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
 
 Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, it can show Bali while the current search still requires kayaking. Scripted results check the application and grader. Live runs measure the model’s choices.
 

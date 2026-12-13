@@ -13,7 +13,6 @@ import { timeTool, type EmitChatEvent, type Recommendations, type ToolResult } f
 import { applySearchChanges, searchChangesSchema } from "./search-context";
 
 const searchCatalog = createTripSearch(trips);
-const titles = new Map(trips.map(trip => [trip.id, trip.title]));
 
 // Report the changed dimensions, never the model's raw tool arguments.
 function changedFields(before: CurrentSearch, after: CurrentSearch, reviewed = false) {
@@ -39,7 +38,7 @@ function summarize(trips: TripResult[]) {
 export function tripTools(
   initialSearch: CurrentSearch,
   emit: EmitChatEvent,
-  requireTime: () => void,
+  signal: AbortSignal,
   initialChecks: ActivityChecks = [],
 ) {
   let current = initialSearch;
@@ -47,7 +46,6 @@ export function tripTools(
   const retrievedByActivity = new Map<string, Set<number>>();
   const resultSets = new Map<string, Recommendations>();
   let presented = false;
-  let recovering = false;
   const inspectedTrips = new Set<number>();
   const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
 
@@ -139,10 +137,10 @@ export function tripTools(
       if (activeReviews.length !== activityChecks.length || !reviewed || !validateActivityEvidence(activeReviews)) {
         return reject("Review a retrieved candidate or its trip details and quote its catalog source for an active requirement. The current search is unchanged.");
       }
-      requireTime();
+      signal.throwIfAborted();
       checks = mergeActivityChecks(filters.requiredActivities ?? [], checks, activeReviews, retrievedByActivity);
       const { results, inspection, output } = runSearch(filters, activeReviews.length > 0);
-      requireTime();
+      signal.throwIfAborted();
       current = filters;
       emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
       return report(output.count, output, inspection);
@@ -170,10 +168,10 @@ export function tripTools(
         }
         selected.push(trip);
       }
-      requireTime();
+      signal.throwIfAborted();
       presented = true;
       emit({ type: "trips_shown", recommendations: { filters: set.filters, trips: selected } });
-      return report(selected.length, { shown: tripIds }, recovering ? { recovered: true } : {});
+      return report(selected.length, { shown: tripIds });
     },
     {
       name: "showTrips",
@@ -182,30 +180,5 @@ export function tripTools(
     },
   );
 
-  // Some models list priced trips instead of calling showTrips. Require the whole
-  // list to identify one result set. A title alone cannot distinguish departures.
-  async function showListedTrips(reply: string) {
-    const rows = [...reply.matchAll(/^\s*(?:\d+[.)]|[-*•])\s+(.+)$/gm)]
-      .map(match => match[1].replaceAll("**", "").trim());
-    if (!rows.length || rows.length > 3) return;
-
-    const matches = [];
-    for (const [resultSetId, set] of resultSets) {
-      const selection = rows.map(row => set.trips.find(t => row.startsWith(titles.get(t.id)!)));
-      if (selection.every(t => t !== undefined)) matches.push({ resultSetId, selection });
-    }
-    if (matches.length !== 1) return;
-    const { resultSetId, selection } = matches[0];
-    const tripIds = selection.map(t => t.id);
-    if (new Set(tripIds).size !== rows.length) return;
-    for (const [index, row] of rows.entries()) {
-      const prices = [...row.matchAll(/€\s*(\d+(?:,\d{3})*)(?![\d.,]\d)/g)];
-      if (prices.length !== 1 || Number(prices[0][1].replaceAll(",", "")) !== selection[index].featuredDeparture.priceEur) return;
-    }
-
-    recovering = true;
-    await show.invoke({ resultSetId, tripIds });
-  }
-
-  return { tools: [explore, details, update, show], dates: resolveDates(initialSearch), showListedTrips };
+  return { tools: [explore, details, update, show], dates: resolveDates(initialSearch) };
 }

@@ -20,7 +20,7 @@ export function gatewayOptions(apiKey: string, { streamUsage = false } = {}) {
       },
       streaming: true,
       streamUsage,
-      maxRetries: 0,
+      maxRetries: 1,
     }),
     limits: {
       modelCalls: positiveInteger(process.env.CHAT_MAX_MODEL_CALLS, defaultLimits.modelCalls),

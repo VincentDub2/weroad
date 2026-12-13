@@ -2,7 +2,9 @@ import type { ActivityChecks } from "@/app/catalog/activity-checks";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessageChunk } from "@langchain/core/messages";
-import { createAgent, createMiddleware, tool } from "langchain";
+import {
+  createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware, ToolCallLimitExceededError,
+} from "langchain";
 import { z } from "zod";
 import { faqAnswer } from "./answer";
 import { timeTool, type ChatEvent, type EmitChatEvent } from "./chat-events";
@@ -21,43 +23,15 @@ type TurnOptions = {
   history?: ChatHistory;
   limits?: typeof defaultLimits;
   signal?: AbortSignal;
-  now?: () => number;
 };
-
-type Limit = Exclude<Extract<ChatEvent, { type: "interrupted" }>["reason"], "provider">;
 
 export async function streamFaqTurn(
   question: string,
-  { model, callbacks, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
+  { model, callbacks, currentSearch, activityChecks = [], history = [], limits = defaultLimits, signal }: TurnOptions,
   emit: EmitChatEvent,
 ) {
-  const startedAt = now();
-  const controller = new AbortController();
-  const cancel = () => controller.abort(signal?.reason);
-  signal?.addEventListener("abort", cancel, { once: true });
-  if (signal?.aborted) cancel();
-
-  let interruption: Limit | undefined;
-  let modelCalls = 0;
-  let toolCalls = 0;
-  const expire = () => {
-    interruption ??= "elapsed";
-    controller.abort(new Error("Chat turn elapsed"));
-  };
-  const timer = setTimeout(expire, limits.elapsedMs);
-  timer.unref();
-
-  function requireTime() {
-    if (now() - startedAt >= limits.elapsedMs) expire();
-    controller.signal.throwIfAborted();
-  }
-
-  function requireBudget() {
-    requireTime();
-    if (modelCalls >= limits.modelCalls) interruption ??= "model_calls";
-    if (toolCalls >= limits.toolCalls) interruption ??= "tool_calls";
-    if (interruption) throw new Error("Chat turn limit reached");
-  }
+  const timeout = AbortSignal.timeout(limits.elapsedMs);
+  const turnSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
   const destinations = mentionedDestinations(question);
   if (!destinations.length && currentSearch?.query) {
@@ -65,8 +39,7 @@ export async function streamFaqTurn(
   }
   let faqRequested = false;
   let tripRequested = false;
-  let presentationRequested = false;
-  const catalog = currentSearch && tripTools(currentSearch, emit, requireTime, activityChecks);
+  const catalog = currentSearch && tripTools(currentSearch, emit, turnSignal, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
     (input) => {
@@ -98,11 +71,11 @@ export async function streamFaqTurn(
       ].join("\n")
       : faqSystemPrompt,
     middleware: [
+      modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: "error" }),
+      toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: "error" }),
       createMiddleware({
-        name: "TurnLimits",
+        name: "TripToolRequests",
         async wrapModelCall(request, handler) {
-          requireBudget();
-          modelCalls += 1;
           const response = await handler(request);
           if (AIMessageChunk.isInstance(response)) {
             for (const call of response.tool_call_chunks ?? []) {
@@ -114,9 +87,6 @@ export async function streamFaqTurn(
           return response;
         },
         wrapToolCall(request, handler) {
-          requireBudget();
-          toolCalls += 1;
-          if (request.toolCall.name === "showTrips") presentationRequested = true;
           if (request.toolCall.name === "searchFaqs") faqRequested = true;
           else tripRequested = true;
           return handler(request);
@@ -138,28 +108,28 @@ export async function streamFaqTurn(
       {
         callbacks,
         streamMode: "messages",
-        recursionLimit: 2 * limits.modelCalls + 10,
-        signal: controller.signal,
+        // Each generation also takes graph steps for tools and middleware hooks.
+        recursionLimit: 8 * limits.modelCalls + 10,
+        signal: turnSignal,
       },
     );
-    let reply = "";
     for await (const [chunk] of stream) {
-      requireTime();
+      turnSignal.throwIfAborted();
       if (AIMessageChunk.isInstance(chunk) && chunk.text && (articles.size || catalog)) {
-        if (tripRequested && !presentationRequested) reply += chunk.text;
         answer.write(chunk.text);
       }
     }
-    requireTime();
-    const textOnly = /\b(?:text[- ]only|without (?:any )?(?:trip )?cards|no (?:trip )?cards|don['’]t show (?:any )?(?:trip )?cards)\b/i.test(question);
-    if (catalog && !presentationRequested && !faqRequested && !textOnly && toolCalls < limits.toolCalls) {
-      await catalog.showListedTrips(reply);
-    }
+    turnSignal.throwIfAborted();
     answer.finish();
   } catch (error) {
     if (signal?.aborted) return;
-    if (interruption) {
-      emit({ type: "interrupted", reason: interruption });
+    if (timeout.aborted) {
+      emit({ type: "interrupted", reason: "elapsed" });
+    } else if (error instanceof ToolCallLimitExceededError) {
+      emit({ type: "interrupted", reason: "tool_calls" });
+    } else if (error instanceof Error && error.name === "ModelCallLimitMiddlewareError") {
+      // LangChain 1.6.11 does not export the model limit error class.
+      emit({ type: "interrupted", reason: "model_calls" });
     } else {
       const status = error instanceof Error && "status" in error ? error.status : undefined;
       emit({
@@ -168,8 +138,5 @@ export async function streamFaqTurn(
         status: typeof status === "number" && status >= 400 && status <= 599 ? status : undefined,
       });
     }
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", cancel);
   }
 }

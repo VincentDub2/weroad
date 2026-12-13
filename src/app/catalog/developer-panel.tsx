@@ -74,7 +74,7 @@ const toolLabels = {
 function ToolRow({ event }: { event: ToolResult }) {
   const { action, unit } = toolLabels[event.tool];
   const unchanged = event.tool === "updateSearchFilters" && !event.fields?.length;
-  const label = event.rejected ? "Rejected" : event.recovered ? "Recovered" : unchanged ? "Unchanged" : action;
+  const label = event.rejected ? "Rejected" : unchanged ? "Unchanged" : action;
   return (
     <li className="space-y-1 py-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

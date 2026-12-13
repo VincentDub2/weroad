@@ -27,9 +27,13 @@ Chat sends questions, recent conversation and search context to the configured p
 | --- | --- |
 | `AI_GATEWAY_MODEL` | `alibaba/qwen4-35b-a3b` |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
-| `CHAT_MAX_MODEL_CALLS` | 10 per message |
+| `CHAT_MAX_MODEL_CALLS` | 10 logical generations per message |
 | `CHAT_MAX_TOOL_CALLS` | 20 per message |
 | `CHAT_MAX_ELAPSED_MS` | 60000 per message |
+
+LangChain limits model generations and tool calls independently. The final permitted generation can request tools, and the model can answer after the last permitted tool. A tool batch that exceeds the remaining budget is rejected in full. Earlier changes and cards remain visible.
+
+`ChatOpenAI` can retry a failed request once while opening the stream. Ten logical generations can therefore make up to 20 HTTP attempts, all within the same turn deadline. The agent never replays partial replies or retries tool execution automatically.
 
 ### Optional Langfuse tracing
 

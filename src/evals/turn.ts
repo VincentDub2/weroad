@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
 import type { Departure } from "@/app/catalog/browse";
@@ -25,7 +26,13 @@ function scriptedModel(step: Step) {
   });
   return new ChatOpenAI({
     apiKey: "fixture", model: "fixture", streaming: true, streamUsage: false, maxRetries: 0,
-    configuration: { baseURL: "https://fixture.invalid/v1", fetch: gateway.fetch },
+    configuration: {
+      baseURL: "https://fixture.invalid/v1",
+      fetch: step.interruption === "elapsed" ? async (input, init) => {
+        await delay(100, undefined, { signal: init?.signal ?? undefined });
+        return gateway.fetch(input, init);
+      } : gateway.fetch,
+    },
   });
 }
 
@@ -88,10 +95,9 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
       },
     }];
     if (exportTrace) callbacks.push({ handleLLMEnd: exportTrace });
-    let time = 0;
+    if (step.interruption === "elapsed") limits.elapsedMs = 10;
     await streamFaqTurn(step.question, {
       model, callbacks, limits, currentSearch: session.filters, activityChecks: session.checks, history: session.history.slice(-8),
-      now: step.interruption === "elapsed" ? () => time++ * limits.elapsedMs : undefined,
     }, event => events.push(event));
   }
   for (const queries of searches.values()) if (details.length) queries.push(details);
