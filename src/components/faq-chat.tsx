@@ -1,23 +1,30 @@
 "use client";
 
 import { ArrowUp, ExternalLink, MessageCircle, Square, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
 import { Button } from "@/components/ui/button";
 import { interruptedMessage, type SearchSession } from "@/app/catalog/search-session";
 
 const suggestions = ["Help me find a trip", "Are flights included?"];
 
-export function FaqChat({ chat }: { chat: SearchSession }) {
+export function FaqChat({ chat, children, onClose }: {
+  chat: SearchSession;
+  children: ReactNode;
+  onClose: () => void;
+}) {
   const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const element = transcript.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    const element = scroller.current;
+    if (element && transcript.current) {
+      element.scrollTop = transcript.current.offsetHeight - element.clientHeight;
+    }
   }, [turns, pending]);
 
   useEffect(() => {
@@ -113,6 +120,7 @@ export function FaqChat({ chat }: { chat: SearchSession }) {
               className="shrink-0 cursor-pointer rounded-full"
               onClick={() => {
                 setOpen(false);
+                onClose();
                 requestAnimationFrame(() => trigger.current?.focus());
               }}
             >
@@ -120,65 +128,68 @@ export function FaqChat({ chat }: { chat: SearchSession }) {
             </Button>
           </div>
 
-          <div
-            ref={transcript}
-            aria-label="Conversation"
-            role="log"
-            aria-live={pending ? "off" : "polite"}
-            className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5"
-          >
-            {availability === false && (
-              <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-                <p className="font-semibold text-slate-950">Chat is unavailable</p>
-                <p>{missingKeyMessage}</p>
-              </div>
-            )}
-            {availability === "error" && (
-              <p role="status" className="text-sm text-slate-600">Chat is unavailable right now. Reopen this panel to try again.</p>
-            )}
-            {availability === null && <p role="status" className="text-sm text-slate-600">Checking chat availability…</p>}
-            {availability === true && turns.length === 0 && (
-              <div className="flex flex-wrap gap-2">
-                {suggestions.map((question) => (
-                  <button
-                    key={question}
-                    type="button"
-                    className="cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-rose-700"
-                    onClick={() => void send(question)}
-                  >
-                    {question}
-                  </button>
-                ))}
-              </div>
-            )}
-            {turns.map(({ question, answer, sources, status }, index) => (
-              <div key={index} className="flex flex-col gap-3">
-                <p className="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2.5 text-sm wrap-break-word text-white">
-                  <span className="sr-only">You asked. </span>{question}
-                </p>
-                {answer && (
-                  <p className="max-w-[95%] self-start rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-3 text-sm leading-6 wrap-break-word whitespace-pre-wrap text-slate-800">
-                    <span className="sr-only">WeRoad assistant. </span>{answer}
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div
+              ref={transcript}
+              aria-label="Conversation"
+              role="log"
+              aria-live={pending ? "off" : "polite"}
+              className="space-y-5 px-4 py-4 sm:px-5 sm:py-5"
+            >
+              {availability === false && (
+                <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                  <p className="font-semibold text-slate-950">Chat is unavailable</p>
+                  <p>{missingKeyMessage}</p>
+                </div>
+              )}
+              {availability === "error" && (
+                <p role="status" className="text-sm text-slate-600">Chat is unavailable right now. Reopen this panel to try again.</p>
+              )}
+              {availability === null && <p role="status" className="text-sm text-slate-600">Checking chat availability…</p>}
+              {availability === true && turns.length === 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {suggestions.map((question) => (
+                    <button
+                      key={question}
+                      type="button"
+                      className="cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-rose-700"
+                      onClick={() => void send(question)}
+                    >
+                      {question}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {turns.map(({ question, answer, sources, status }, index) => (
+                <div key={index} className="flex flex-col gap-3">
+                  <p className="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2.5 text-sm wrap-break-word text-white">
+                    <span className="sr-only">You asked. </span>{question}
                   </p>
-                )}
-                {sources.map((source) => (
-                  <a
-                    key={source.url}
-                    href={source.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex max-w-full items-center gap-2 self-start rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:underline focus-visible:outline-2 focus-visible:outline-rose-700"
-                  >
-                    <ExternalLink aria-hidden="true" className="shrink-0" size={13} />
-                    {source.title}
-                  </a>
-                ))}
-                {status && <p role="status" className="text-sm text-slate-600">{status}</p>}
-                {pending && index === turns.length - 1 && !answer && !status && (
-                  <p role="status" className="text-sm text-slate-600">Working on your request…</p>
-                )}
-              </div>
-            ))}
+                  {answer && (
+                    <p className="max-w-[95%] self-start rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-3 text-sm leading-6 wrap-break-word whitespace-pre-wrap text-slate-800">
+                      <span className="sr-only">WeRoad assistant. </span>{answer}
+                    </p>
+                  )}
+                  {sources.map((source) => (
+                    <a
+                      key={source.url}
+                      href={source.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex max-w-full items-center gap-2 self-start rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:underline focus-visible:outline-2 focus-visible:outline-rose-700"
+                    >
+                      <ExternalLink aria-hidden="true" className="shrink-0" size={13} />
+                      {source.title}
+                    </a>
+                  ))}
+                  {status && <p role="status" className="text-sm text-slate-600">{status}</p>}
+                  {pending && index === turns.length - 1 && !answer && !status && (
+                    <p role="status" className="text-sm text-slate-600">Working on your request…</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            {children && <div className="catalog-chat-results px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>}
           </div>
           <div aria-live="polite" className="sr-only">
             {!pending && turns.at(-1)?.answer}

@@ -686,35 +686,159 @@
   }
 }
 
-.catalog-search-layout {
+.catalog-workspace {
   display: grid;
   min-width: 0;
-  gap: 1rem;
+  row-gap: 1rem;
+  grid-template-areas: "controls" "chat" "results";
+}
+
+.catalog-workspace .catalog-controls {
+  grid-area: controls;
+  margin-bottom: 0;
+}
+
+.catalog-workspace .catalog-controls > .catalog-ranking {
+  margin-top: 8px;
 }
 
 .catalog-chat {
+  grid-area: chat;
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
-  .catalog-search-layout[data-chat-open="true"] {
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
+.catalog-workspace[data-chat-open="true"][data-comparing="false"] .catalog-chat {
+  width: min(100%, 54rem);
+  justify-self: center;
+}
+
+.catalog-results {
+  grid-area: results;
+  min-width: 0;
+}
+
+.catalog-inline-heading,
+.catalog-comparison-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.catalog-inline-heading {
+  margin-bottom: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--catalog-line);
+}
+
+.catalog-inline-heading h3 {
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+
+.catalog-inline-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+  gap: 10px;
+}
+
+.catalog-comparison-header {
+  grid-area: comparison;
+  min-width: 0;
+}
+
+.catalog-comparison-header h2 {
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.catalog-workspace[data-comparing="true"] .catalog-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.catalog-workspace[data-comparing="true"] .catalog-results-heading {
+  margin-bottom: 12px;
+}
+
+@media (min-width: 768px) {
+  .catalog-comparison-actions .catalog-comparison-filters {
+    display: none;
+  }
+
+  .catalog-workspace[data-comparing="true"] {
+    grid-template-areas:
+      "controls controls"
+      "chat comparison"
+      "chat results";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 12px clamp(16px, 3vw, 36px);
     align-items: start;
   }
 
-  .catalog-search-layout[data-chat-open="true"] .catalog-chat {
-    grid-column: 2;
-    grid-row: 1;
+  .catalog-workspace[data-comparing="true"] .catalog-results {
+    max-height: min(30rem, calc(75dvh - 3rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 2px;
+  }
+
+  .catalog-workspace[data-comparing="true"] .catalog-chat {
     position: sticky;
     top: 1rem;
   }
+}
 
-  .catalog-search-layout[data-chat-open="true"] .catalog-results {
-    grid-column: 1;
-    grid-row: 1;
+@media (max-width: 767px) {
+  body:has(.catalog-workspace[data-comparing="true"]) {
+    overflow: hidden;
   }
 
-  .catalog-search-layout[data-chat-open="true"] .catalog-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  .catalog:has(.catalog-workspace[data-comparing="true"]) :is(.catalog-header, .catalog-hero),
+  .catalog-workspace[data-comparing="true"] .catalog-chat,
+  .catalog-workspace[data-comparing="true"][data-comparison-filters-open="false"] .catalog-controls {
+    display: none;
+  }
+
+  .catalog-workspace[data-comparing="true"] {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-areas: "comparison" "controls" "results";
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    background: #f8f9fb;
+  }
+
+  .catalog-workspace[data-comparing="true"] .catalog-controls,
+  .catalog-workspace[data-comparing="true"] .catalog-results {
+    margin-inline: 12px;
+  }
+
+  .catalog-workspace[data-comparing="true"] .catalog-controls {
+    margin-top: 0;
+  }
+
+  .catalog-workspace[data-comparing="true"] .catalog-results {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .catalog-comparison-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .catalog-comparison-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding: max(12px, env(safe-area-inset-top)) 12px 12px;
+    border-bottom: 1px solid var(--catalog-line);
+    background: white;
   }
 }
