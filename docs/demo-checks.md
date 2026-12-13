@@ -28,9 +28,9 @@ Open chat and expand **Developer panel** below the composer. The current search 
 
 Tool timings measure execution on the server. Total time runs from submission to completion or interruption in the browser. The panel works without tracing. With [Langfuse configured](../README.md#optional-langfuse-tracing), choose **Open trace** on each turn. Look for two distinct traces with the same session ID. Refresh preserves the session and Reset starts a new one. The browser check uses a fixture for the link and disables external export.
 
-With `LANGFUSE_CAPTURE_CONTENT=true` and synthetic data, ask “Show me Bali in February 2027.” Inspect the new trace. The `showTrips` input should reference the `resultSetId` from the search output. Its `tripIds` should match the returned `shown` list and the cards in the `trip-search` output. Select a `chat-model` observation to see its messages and reply or tool calls.
+With `LANGFUSE_CAPTURE_CONTENT=true` and synthetic data, ask “Show me Bali in February 2027.” Inspect the new trace. The `showTrips` input should reference the `resultSetId` from the search output. Its `tripIds` should match the returned `shown` list and the cards in the `trip-search` output. Open the final `chat-model` observation in **Raw** mode. In the input, check that `tools` contains all five schemas and that each tool result in `messages` refers to its original call ID. The **Messages** tab shows the conversation and the tools that ran.
 
-For an offline check, run `node --import tsx --test src/app/api/chat/route.test.ts`. It compares the same search and follow-up with tracing disabled and with a stalled export, an HTTP 503 and a network error. Each turn must apply precisely one change. Other tests check model usage, cost, the private link, content masking and error descriptions on failed generations, interrupted turns and rejected tools.
+For an offline check, run `node --import tsx --test src/app/api/chat/route.test.ts`. It compares the same search and follow-up with tracing disabled and with stalled and failed trace delivery. Each turn must apply precisely one change. Other tests compare full model messages and schemas with outbound requests and check usage, cost, the private link, content masking and error descriptions on failed generations, interrupted turns and rejected tools.
 
 ## Results on 13 December 2026
 

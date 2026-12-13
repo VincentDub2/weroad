@@ -126,6 +126,7 @@ Keep filters and the full results list on the search page. In chat, the assistan
 
 ### Observability and deployment
 
+- Prioritize [ticket 20](issues/20-langfuse-langchain.md) before summarization. Use the official Langfuse integration to inspect each generation’s full input and available tool schemas in detailed mode. Verify live traces from Vercel, including session continuity, application metadata, unique observations and delivery after streaming.
 - Keep Langfuse optional. Enable tracing only when configured. Missing credentials, an unavailable service or an export failure must leave all tools functional. Keep credentials server-side.
 - After the core flow works, add a collapsible developer panel for the current search, hard and soft constraints, tool calls, result counts, exclusion reasons and timing. Read application events so the panel works without Langfuse. Link to a trace for detailed debugging, token usage and cost when available.
 - Target a Vercel demo with a configured model and usage limits. Verify the deployed production build serves the full catalog and supports a streamed refinement.
@@ -216,5 +217,6 @@ Deliver and run the behavioral tests for each core ticket as part of that ticket
 | Follow-up | [17 Show inputs, outputs and error descriptions in Langfuse](issues/17-langfuse-trace-details.md) | 13 | High |
 | Follow-up | [18 Keep Back to search visible in long conversations](issues/18-chat-navbar.md) | 16 | High |
 | Follow-up | [19 Simplify agent execution with native LangChain limits and retries](issues/19-native-execution-middleware.md) | 02, 16 | High |
+| Next | [20 Inspect complete model inputs with the official Langfuse integration](issues/20-langfuse-langchain.md) | 17, 19 | High |
 
 The four brief requirements have direct coverage in tickets 03 and 05 for search context, 05 and 07 for refinements, 01 for availability, and 04 and 06 for alternatives. Tickets 09 and 10 verify these together.

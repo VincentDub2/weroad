@@ -1,8 +1,12 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
+import { HumanMessage } from "@langchain/core/messages";
+import { LangfuseSpanProcessor } from "@langfuse/otel";
+import type { ReadableSpan } from "@opentelemetry/sdk-trace-node";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { ChatEvent } from "@/lib/faq/chat-events";
 import { faqCall, simulatedGateway } from "@/lib/faq/gateway.fixture";
+import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
 import { GET, POST } from "./route";
 
 function request() {
@@ -245,6 +249,8 @@ for (const status of [503, 429]) {
     const gateway = simulatedGateway((_, call) => call === 1
       ? [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }]
       : [{ role: "assistant", content: "Updated to February." }]);
+    Object.assign(process.env, langfuse);
+    const { spans } = captureSpans(t);
     let attempts = 0;
     t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       if (++attempts === 2) {
@@ -254,6 +260,7 @@ for (const status of [503, 429]) {
     });
     const events = await readEvents(await POST(searchRequest("Change to February")));
     assert.equal(attempts, 3);
+    assert.equal(spans.filter(span => span.attributes["langfuse.observation.type"] === "generation").length, 2);
     assert.equal(events.filter(e => e.type === "search_updated").length, 1);
     assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Updated to February." }]);
     assert.equal(events.at(-1)?.type, "done");
@@ -262,6 +269,9 @@ for (const status of [503, 429]) {
 
 test("cancelling during retry backoff prevents a second request", async t => {
   configureGateway(t, "fixture");
+  Object.assign(process.env, langfuse, { LANGFUSE_PROJECT_ID: "" });
+  const flushes: number[] = [];
+  const { spans } = captureSpans(t, async () => { flushes.push(spans.length); });
   const controller = new AbortController();
   const provider = t.mock.method(globalThis, "fetch", async () => {
     setTimeout(() => controller.abort(), 50);
@@ -272,6 +282,9 @@ test("cancelling during retry backoff prevents a second request", async t => {
   // The client's first randomized retry delay is at most two seconds.
   await new Promise(resolve => setTimeout(resolve, 2100));
   assert.equal(provider.mock.callCount(), 1);
+  assert.equal(spans.length, 2);
+  assert.deepEqual(flushes, [2]);
+  assert.equal(spans.at(-1)?.attributes["langfuse.observation.output"], "cancelled");
 });
 
 test("a broken stream preserves the update, cards and partial text without replay", async t => {
@@ -361,8 +374,13 @@ test("zero-result exploration and application count only the exact search exclus
   assert.equal(events.filter(event => event.type === "search_updated").length, 1);
 });
 
-function readSpans(body: string) {
-  return JSON.parse(body).resourceSpans[0].scopeSpans[0].spans;
+function captureSpans(t: TestContext, flush = async () => {}) {
+  const spans: ReadableSpan[] = [];
+  t.mock.method(LangfuseSpanProcessor.prototype, "onEnd", (span: ReadableSpan) => {
+    spans.push(span);
+  });
+  const delivery = t.mock.method(LangfuseSpanProcessor.prototype, "forceFlush", flush);
+  return { spans, delivery };
 }
 
 const langfuse = {
@@ -376,16 +394,13 @@ const langfuse = {
 function captureTrace(t: TestContext, gateway: typeof fetch, detailed = true) {
   configureGateway(t, "gateway-fixture");
   Object.assign(process.env, langfuse, { LANGFUSE_CAPTURE_CONTENT: String(detailed) });
-  let body = "";
-  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
-    if (!String(input).startsWith("https://traces.invalid/")) return gateway(input, init);
-    body = String(init.body);
-    return Response.json({});
-  });
+  const { spans } = captureSpans(t);
+  t.mock.method(globalThis, "fetch", gateway);
   return () => {
-    assert.doesNotMatch(body, /traveler@example|private-history|secret-fixture|gateway-fixture|private-token|5551234567|systemPrompt/);
-    return readSpans(body).map((span: { attributes: { key: string; value: { stringValue: string } }[] }) =>
-      Object.fromEntries(span.attributes.map(({ key, value }) => [key.replace("langfuse.observation.", ""), value.stringValue])));
+    const attributes = spans.map(span => span.attributes);
+    assert.doesNotMatch(JSON.stringify(attributes), /traveler@example|private-history|secret-fixture|gateway-fixture|private-token|5551234567|systemPrompt/);
+    return [attributes.at(-1)!, ...attributes.slice(0, -1)].map(attrs =>
+      Object.fromEntries(Object.entries(attrs).map(([key, value]) => [key.replace("langfuse.observation.", ""), String(value)])));
   };
 }
 
@@ -400,7 +415,7 @@ test("detailed tracing connects the reply and model calls to the selected search
   });
   const readTrace = captureTrace(t, gateway.fetch);
   const events = await readEvents(await POST(searchRequest("February please traveler@example.org +15551234567",
-    january, [{ question: "private-history", answer: "OK" }])));
+    january, [{ question: "Earlier question", answer: "OK" }])));
   assert.equal(events.at(-1)?.type, "done");
   assert.doesNotMatch(JSON.stringify(events), /resultSetId|tool_calls/);
   const [turn, first, update, second, show, last] = readTrace();
@@ -417,6 +432,91 @@ test("detailed tracing connects the reply and model calls to the selected search
   assert.deepEqual(JSON.parse(show.input), { resultSetId: result.resultSetId, tripIds: [15] });
   assert.deepEqual(JSON.parse(show.output), { shown: [15] });
   assert.match(last.output, /Here is Bali/);
+});
+
+test("every generation matches the gateway's complete history, tool exchanges and available schemas", async t => {
+  const gateway = simulatedGateway((_, call) => call <= 2
+    ? [{ role: "assistant", tool_calls: [{ ...tripCall("searchTrips", call === 1 ? {} : february), id: "call-" + call }] }]
+    : [{ role: "assistant", content: "Here are the options." }]);
+  const requests: { messages: object[]; tools: { function: { name: string } }[]; tool_choice?: unknown }[] = [];
+  const readTrace = captureTrace(t, (input, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return gateway.fetch(input, init);
+  });
+  const history = Array.from({ length: 8 }, (_, i) => ({
+    question: "Previous question " + i, answer: "A".repeat(3980) + " end " + i,
+    cards: [{ tripId: 15, departureId: "15-9" }],
+  }));
+  await readEvents(await POST(searchRequest("Compare both months.", january, history)));
+  const spans = readTrace();
+  assert.deepEqual(spans.map(span => span.type), ["agent", "generation", "tool", "generation", "tool", "generation"]);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[0].tools.map(tool => tool.function.name).sort(),
+    ["getTripDetails", "searchFaqs", "searchTrips", "showTrips", "updateSearchFilters"]);
+  for (const [index, request] of requests.entries()) {
+    const input = JSON.parse(spans[1 + 2 * index].input);
+    assert.deepEqual(input.tools, request.tools);
+    assert.deepEqual(input.tool_choice, request.tool_choice);
+    assert.ok(JSON.stringify(input.messages).length > 32_000);
+    assert.equal(input.messages.length, request.messages.length);
+    for (const [i, message] of request.messages.entries()) {
+      // LangChain adds streaming indices and omits the gateway's assistant display name.
+      const actual = input.messages[i];
+      for (const call of actual.tool_calls ?? []) delete call.index;
+      if (actual.tool_calls) actual.name = "model";
+      if (actual.role === "tool") {
+        assert.deepEqual(actual.additional_kwargs, {});
+        delete actual.additional_kwargs;
+      }
+      assert.deepEqual(actual, message);
+    }
+  }
+});
+
+test("the callback retains explicit tool choice while dropping private graph metadata", async t => {
+  configureGateway(t, "gateway-fixture");
+  Object.assign(process.env, langfuse, { LANGFUSE_CAPTURE_CONTENT: "true" });
+  const { spans } = captureSpans(t);
+  const trace = startTrace(langfuseConfig()!, crypto.randomUUID(), { question: "Search" });
+  const [handler] = trace.callbacks;
+  const choice = { type: "function", function: { name: "searchTrips" } };
+  await trace.run(async () => {
+    await handler.handleChatModelStart(
+      { lc: 1, type: "not_implemented", id: ["model"] }, [[new HumanMessage("Search")]], "run", undefined,
+      { invocation_params: { model: "demo", tool_choice: choice } }, ["private-tag"], { state: "private-state" },
+    );
+    await handler.handleLLMEnd({ generations: [[{ text: "Bearer private-token" }]] }, "run");
+  });
+  await trace.send();
+  const attrs = spans[0].attributes;
+  assert.deepEqual(JSON.parse(String(attrs["langfuse.observation.input"])).tool_choice, choice);
+  assert.doesNotMatch(JSON.stringify(attrs), /private-tag|private-state|private-token/);
+});
+
+test("concurrent searches keep separate session IDs, messages and parents", async t => {
+  configureGateway(t, "gateway-fixture");
+  const project = "c" + "a".repeat(24);
+  Object.assign(process.env, langfuse, {
+    LANGFUSE_PUBLIC_KEY: project, LANGFUSE_PROJECT_ID: project, LANGFUSE_CAPTURE_CONTENT: "true",
+  });
+  const { spans, delivery } = captureSpans(t);
+  const gateway = simulatedGateway(() => [{ role: "assistant", content: "Let's explore." }]);
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  await Promise.all(["First traveler", "Second traveler"].map(async question => {
+    const sessionId = crypto.randomUUID();
+    const events = await readEvents(await POST(searchRequest(question, january, [], sessionId)));
+    const turn = spans.filter(span => span.attributes["session.id"] === sessionId);
+    assert.equal(turn.length, 2);
+    const [model, root] = turn;
+    assert.equal(model.parentSpanContext?.spanId, root.spanContext().spanId);
+    assert.equal(model.spanContext().traceId, root.spanContext().traceId);
+    assert.equal(root.parentSpanContext, undefined);
+    const input = JSON.parse(String(model.attributes["langfuse.observation.input"]));
+    assert.equal(input.messages.at(-1).content, question);
+    assert.deepEqual(events[0], { type: "trace", url: "https://traces.invalid/project/" + project + "/traces/" + root.spanContext().traceId });
+  }));
+  assert.equal(delivery.mock.callCount(), 2);
+  assert.equal(new Set(spans.map(span => span.spanContext().traceId)).size, 2);
 });
 
 for (const detailed of [true, false]) {
@@ -482,7 +582,11 @@ test("the turn deadline covers retry backoff and reports an elapsed interruption
   process.env.CHAT_MAX_ELAPSED_MS = "100";
   const events = await readEvents(await POST(request()));
   assert.deepEqual(events.at(-1), { type: "interrupted", reason: "elapsed" });
-  assert.match(readTrace()[0].status_message, /time limit/);
+  // The graph releases the response before the aborted model finishes its retry delay.
+  await new Promise(resolve => setTimeout(resolve, 2100));
+  const [turn, generation] = readTrace();
+  assert.match(turn.status_message, /time limit/);
+  assert.equal(generation.level, "ERROR");
 });
 
 test("a rejected tool explains its own failure even if the agent recovers", async t => {
@@ -505,12 +609,8 @@ test("a private turn links to its trace with model usage and timed tools only", 
   const gateway = simulatedGateway((_, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
     : [{ role: "assistant", content: "[FAQ 1] International flights are not included." }]);
-  const exports: string[] = [];
+  const { spans, delivery } = captureSpans(t);
   t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
-    if (String(input) === "https://traces.invalid/api/public/otel/v1/traces") {
-      exports.push(String(init.body));
-      return Response.json({});
-    }
     const response = await gateway.fetch(input, init);
     if (!JSON.parse(String(init.body)).stream_options?.include_usage) return response;
     const usage = { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50, cost: 0.001 };
@@ -520,18 +620,17 @@ test("a private turn links to its trace with model usage and timed tools only", 
   const turnRequest = searchRequest("Are flights included? traveler@example.org", january, [], sessionId);
   const events = await readEvents(await POST(turnRequest));
   assert.equal(events.at(-1)?.type, "done");
-  assert.equal(exports.length, 1);
-  assert.doesNotMatch(exports[0], /traveler|flights|Bali|2027-01|fixture|Bearer/i);
-  const spans = readSpans(exports[0]);
-  const [turn, first, tool, last] = spans;
+  assert.equal(delivery.mock.callCount(), 1);
+  assert.doesNotMatch(JSON.stringify(spans.map(span => span.attributes)), /traveler|flights|Bali|2027-01|fixture|Bearer/i);
+  const [first, tool, last, turn] = spans;
   assert.equal(spans.length, 4);
   assert.equal(tool.name, "searchFaqs");
-  assert.match(turn.traceId, /^[0-9a-f]{32}$/);
+  assert.match(turn.spanContext().traceId, /^[0-9a-f]{32}$/);
   for (const span of spans) {
-    assert.equal(span.traceId, turn.traceId);
-    if (span !== turn) assert.equal(span.parentSpanId, turn.spanId);
-    assert.ok(BigInt(span.endTimeUnixNano) >= BigInt(span.startTimeUnixNano));
-    const attrs = Object.fromEntries(span.attributes.map(({ key, value }: { key: string; value: { stringValue: string } }) => [key, value.stringValue]));
+    assert.equal(span.spanContext().traceId, turn.spanContext().traceId);
+    if (span !== turn) assert.equal(span.parentSpanContext?.spanId, turn.spanContext().spanId);
+    assert.ok(span.duration[0] >= 0);
+    const attrs = span.attributes as Record<string, string>;
     assert.equal(attrs["session.id"], sessionId);
     if (span === tool) {
       assert.equal(attrs["langfuse.observation.type"], "tool");
@@ -547,7 +646,7 @@ test("a private turn links to its trace with model usage and timed tools only", 
     }
   }
   assert.deepEqual(events.find(event => event.type === "trace"), {
-    type: "trace", url: "https://traces.invalid/project/demo/traces/" + turn.traceId,
+    type: "trace", url: "https://traces.invalid/project/demo/traces/" + turn.spanContext().traceId,
   });
   assert.doesNotMatch(JSON.stringify(events), /fixture/);
 });
@@ -576,15 +675,14 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
       default: return [{ role: "assistant", content: "No matches under €800." }];
     }
   });
-  const pending = Promise.withResolvers<Response>();
-  const requests: string[] = [];
+  const pending = Promise.withResolvers<void>();
   const warnings = t.mock.method(console, "warn", () => {});
-  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
-    if (!String(input).startsWith("https://traces.invalid/")) return gateway.fetch(input, init);
-    requests.push(String(init.body));
-    if (requests.length === 1) return pending.promise;
+  let flushes = 0;
+  const { spans } = captureSpans(t, async () => {
+    if (++flushes === 1) return pending.promise;
     throw new Error("private export failure");
   });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
 
   async function search() {
     const history: { question: string; answer: string }[] = [];
@@ -604,23 +702,22 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
   }
 
   const baseline = await search();
-  assert.equal(requests.length, 0);
+  assert.equal(flushes, 0);
   Object.assign(process.env, langfuse, { LANGFUSE_PROJECT_ID: "" });
   assert.deepEqual(await search(), baseline);
-  pending.resolve(new Response("private response", { status: 503 }));
+  pending.reject(new Error("private timeout"));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(gateway.calls(), 10);
-  assert.equal(requests.length, 2);
+  assert.equal(flushes, 2);
   assert.equal(warnings.mock.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(warnings.mock.calls.map(call => call.arguments)), /private/);
-  const traces = requests.map(body => readSpans(body)[0].traceId);
-  assert.notEqual(traces[0], traces[1]);
-  for (const body of requests) {
-    assert.ok(body.includes(sessionId));
-    assert.doesNotMatch(body, /cost_details|usage_details|Bali|flights|February|budgetEur/);
+  assert.equal(new Set(spans.map(span => span.spanContext().traceId)).size, 2);
+  for (const { attributes } of spans) {
+    assert.equal(attributes["session.id"], sessionId);
+    assert.doesNotMatch(JSON.stringify(attributes), /cost_details|usage_details|Bali|flights|February|budgetEur/);
   }
   for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs", "showTrips"]) {
-    assert.ok(requests.some(body => body.includes(tool)));
+    assert.ok(spans.some(span => span.name === tool));
   }
 });
 
