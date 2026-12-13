@@ -213,5 +213,6 @@ Deliver and run the behavioral tests for each core ticket as part of that ticket
 | 4 | [14 Compare two ways of retaining search state](issues/14-state-experiment.md) | 09 | If time permits |
 | 4 | [15 Test fuzzy matching against BM25](issues/15-typo-experiment.md) | 09 | If time permits |
 | Follow-up | [16 Keep trip recommendations in their original replies](issues/16-conversational-trip-cards.md) | 05, 08 | Core |
+| Follow-up | [17 Show inputs, outputs and error descriptions in Langfuse](issues/17-langfuse-trace-details.md) | 13 | High |
 
 The four brief requirements have direct coverage in tickets 03 and 05 for search context, 05 and 07 for refinements, 01 for availability, and 04 and 06 for alternatives. Tickets 09 and 10 verify these together.

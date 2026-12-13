@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { activityChecksSchema, keepActivityChecks } from "@/app/catalog/activity-checks";
 import { validateActivityEvidence } from "@/lib/faq/activity-evidence";
 import { streamFaqTurn } from "@/lib/faq/agent";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
+import { maxQuestionLength, missingKeyMessage, type ChatEvent, type ToolDetails } from "@/lib/faq/chat-events";
 import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
 import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
 import { chatHistorySchema, currentSearchSchema } from "@/lib/faq/search-context";
@@ -39,11 +39,11 @@ export async function POST(request: Request) {
   const encoder = new TextEncoder();
   const config = langfuseConfig();
   const gateway = gatewayOptions(key, { streamUsage: Boolean(config) });
-  const trace = config && startTrace(config, body?.sessionId, gateway.model.model);
+  const trace = config && startTrace(config, body?.sessionId, gateway.model.model, { question, currentSearch: currentSearch.data });
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      function emit(event: ChatEvent) {
-        trace?.record(event);
+      function emit(event: ChatEvent, details?: ToolDetails) {
+        trace?.record(event, details);
         if (!signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       }
       if (trace?.url) emit({ type: "trace", url: trace.url });

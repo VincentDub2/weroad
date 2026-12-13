@@ -9,7 +9,7 @@ import {
   keepActivityChecks, searchWithActivityChecks, type ActivityChecks,
 } from "@/app/catalog/activity-checks";
 import { findActivityCandidates, mergeActivityChecks, validateActivityEvidence } from "./activity-evidence";
-import { timeTool, type ChatEvent, type Recommendations, type ToolResult } from "./chat-events";
+import { timeTool, type EmitChatEvent, type Recommendations, type ToolResult } from "./chat-events";
 import { applySearchChanges, searchChangesSchema } from "./search-context";
 
 const searchCatalog = createTripSearch(trips);
@@ -38,7 +38,7 @@ function summarize(trips: TripResult[]) {
 
 export function tripTools(
   initialSearch: CurrentSearch,
-  emit: (event: ChatEvent) => void,
+  emit: EmitChatEvent,
   requireTime: () => void,
   initialChecks: ActivityChecks = [],
 ) {
@@ -72,8 +72,9 @@ export function tripTools(
   }
 
   const explore = tool(
-    ({ activitySearch, ...changes }) => {
-      const { report, reject } = timeTool("searchTrips", emit);
+    (input) => {
+      const { activitySearch, ...changes } = input;
+      const { report, reject } = timeTool("searchTrips", emit, input);
       if (activitySearch) {
         if (Object.keys(changes).length) return reject("Search for activity evidence without trip filters.");
         const { activity, query } = activitySearch;
@@ -82,8 +83,7 @@ export function tripTools(
         const retrieved = retrievedByActivity.get(key) ?? new Set<number>();
         for (const { tripId } of candidates) retrieved.add(tripId);
         retrievedByActivity.set(key, retrieved);
-        report(candidates.length, { candidates: true });
-        return { activity, catalogSize: trips.length, candidates };
+        return report(candidates.length, { activity, catalogSize: trips.length, candidates }, { candidates: true });
       }
       const proposed = applySearchChanges(current, changes);
       if (!proposed) return reject("Use valid dates and a valid range.");
@@ -91,8 +91,7 @@ export function tripTools(
         return reject("Explore options with enough seats for the current party.");
       }
       const { inspection, output } = runSearch(proposed);
-      report(output.count, inspection);
-      return output;
+      return report(output.count, output, inspection);
     },
     {
       name: "searchTrips",
@@ -107,16 +106,16 @@ export function tripTools(
   );
 
   const details = tool(
-    ({ tripId }) => {
-      const { report, reject } = timeTool("getTripDetails", emit);
+    (input) => {
+      const { tripId } = input;
+      const { report, reject } = timeTool("getTripDetails", emit, input);
       const trip = trips.find(({ id }) => id === tripId);
       if (!trip) return reject("Unknown trip ID.");
       inspectedTrips.add(tripId);
       const { id, title, shortDescription, description, itinerary, url } = trip;
       const [available] = browseTrips([trip], current);
       const departures = available?.departures ?? [];
-      report(departures.length);
-      return { id, title, shortDescription, description, itinerary, url, departures };
+      return report(departures.length, { id, title, shortDescription, description, itinerary, url, departures });
     },
     {
       name: "getTripDetails",
@@ -126,8 +125,9 @@ export function tripTools(
   );
 
   const update = tool(
-    ({ changes, activityChecks = [] }) => {
-      const { report, reject } = timeTool("updateSearchFilters", emit);
+    (input) => {
+      const { changes, activityChecks = [] } = input;
+      const { report, reject } = timeTool("updateSearchFilters", emit, input);
       const filters = applySearchChanges(current, changes);
       if (!filters || (!Object.keys(changes).length && !activityChecks.length)) {
         return reject("Provide at least one valid filter change. The current search is unchanged.");
@@ -145,8 +145,7 @@ export function tripTools(
       requireTime();
       current = filters;
       emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
-      report(output.count, inspection);
-      return output;
+      return report(output.count, output, inspection);
     },
     {
       name: "updateSearchFilters",
@@ -156,8 +155,9 @@ export function tripTools(
   );
 
   const show = tool(
-    ({ resultSetId, tripIds }) => {
-      const { report, reject } = timeTool("showTrips", emit);
+    (input) => {
+      const { resultSetId, tripIds } = input;
+      const { report, reject } = timeTool("showTrips", emit, input);
       if (presented) return reject("This reply already has cards.");
       const set = resultSets.get(resultSetId);
       if (!set) return reject("Use a resultSetId from this turn.");
@@ -173,8 +173,7 @@ export function tripTools(
       requireTime();
       presented = true;
       emit({ type: "trips_shown", recommendations: { filters: set.filters, trips: selected } });
-      report(selected.length, recovering ? { recovered: true } : {});
-      return { shown: tripIds };
+      return report(selected.length, { shown: tripIds }, recovering ? { recovered: true } : {});
     },
     {
       name: "showTrips",

@@ -36,14 +36,18 @@ export const toolResultSchema = z.object({
 
 export type ToolResult = z.infer<typeof toolResultSchema>;
 
-export function timeTool(tool: ToolResult["tool"], emit: (event: ChatEvent) => void) {
+// Keep server diagnostics separate from the event serialized for the browser.
+export type ToolDetails = { input: unknown; output: unknown };
+export type EmitChatEvent = (event: ChatEvent, details?: ToolDetails) => void;
+
+export function timeTool(tool: ToolResult["tool"], emit: EmitChatEvent, input: unknown) {
   const started = performance.now();
-  function report(count: number, summary: Omit<ToolResult, "type" | "tool" | "count" | "durationMs"> = {}) {
-    emit({ type: "tool_result", tool, count, durationMs: performance.now() - started, ...summary });
+  function report<T>(count: number, output: T, summary: Omit<ToolResult, "type" | "tool" | "count" | "durationMs"> = {}) {
+    emit({ type: "tool_result", tool, count, durationMs: performance.now() - started, ...summary }, { input, output });
+    return output;
   }
   function reject(error: string) {
-    report(0, { rejected: true });
-    return { error };
+    return report(0, { error }, { rejected: true });
   }
   return { report, reject };
 }

@@ -30,3 +30,7 @@ Target: Day 4
 ### [Ticket 16](16-conversational-trip-cards.md) follow-up
 
 Cover the fifth tool, `showTrips`, with the same metadata-only tracing.
+
+### [Ticket 17](17-langfuse-trace-details.md) follow-up
+
+Keep the metadata-only default and allow developers to enable detailed tracing for test conversations.
