@@ -11,3 +11,16 @@ These sessions record the prompts, options explored and decisions behind the [tr
 The sessions capture the skills available at the time. For the current setup, see [AGENTS.md](../AGENTS.md), the [skill files](../.agents/skills/) and the [lockfile](../skills-lock.json).
 
 We shortened local machine paths and updated repository links for publication.
+
+## From plan to verification
+
+The [implementation workflow](../.agents/skills/implement/SKILL.md) starts from a ticket and runs checks at the agreed test boundaries. The [review prompts](../.agents/skills/code-review/SKILL.md) separate standards from specification coverage. Each ticket records the checks and remaining gaps. To inspect the changes locally, run `git log --oneline --no-merges` and then `git show` with a commit ID.
+
+| Decision | Implementation | Evidence |
+| --- | --- | --- |
+| Separate read-only exploration from accepted changes | `6fdc05b` and `b16e4ab` | [Streaming decision](../docs/adr/0001-stream-search-updates.md) and [compromise checks](../.scratch/trip-search/issues/06-chat-alternatives.md) |
+| Keep evidence across manual edits | `f3f71f6` | [Activity verification](../.scratch/trip-search/issues/07-activity-evidence.md) |
+| Compare trips without losing the conversation | `fd7282f` | [Comparison checks](../.scratch/trip-search/issues/08-trip-comparison.md) |
+| Measure retrieval before tuning | `624e08a` | [Evaluation baseline](../docs/local-evaluations.md) and [demo replay](../docs/demo-checks.md) |
+
+The [assistant prompts](../src/lib/faq/prompt.ts) and [tool definitions](../src/lib/faq/trip-tools.ts) describe the application agent. The [gateway settings](../src/lib/faq/gateway.ts) read credentials from the environment.

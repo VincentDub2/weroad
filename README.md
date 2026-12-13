@@ -1,0 +1,63 @@
+# WeRoad trip finder
+
+Search 50 sample trips, compare departures and use chat to refine the same search. Prices and seats are simulated. The catalog starts on **16 October 2026** so you can reproduce the examples below.
+
+## Run locally
+
+Use Node.js 24 and npm. From the repository root, install the locked dependencies and start Next.js.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). The app searches 500 sample departures without a key and shows only eligible options. Chat shows setup instructions until you configure a gateway. Keep **Reference date** at the sample date for the demo.
+
+### Enable chat
+
+Create an untracked `.env.local` at the repository root. Replace the placeholder with your Vercel AI Gateway key and restart the server.
+
+```dotenv
+AI_GATEWAY_API_KEY=your_gateway_key_here
+```
+
+Chat sends questions, recent conversation and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/faq/gateway.ts) accepts these optional overrides.
+
+| Setting | Default |
+| --- | --- |
+| `AI_GATEWAY_MODEL` | `alibaba/qwen4-35b-a3b` |
+| `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
+| `CHAT_MAX_MODEL_CALLS` | 10 per message |
+| `CHAT_MAX_TOOL_CALLS` | 20 per message |
+| `CHAT_MAX_ELAPSED_MS` | 60000 per message |
+
+## Try a search
+
+1. Search for **Bali** for one traveler. Set **Travel window** to 1–31 January 2027, close the picker and enter **1000** under **Max budget (€)**. The cheapest departure costs €879.
+2. With chat enabled, choose **Refine your search in chat** and ask “I need a cooking class.” Open **Required activity evidence** to check the quote.
+3. Ask “Change to February 2027.” Look for Bali on 3–10 February at €929. Open **Compare trips**, inspect the departure, then choose **Back to chat**.
+4. Ask “Lower my cap to €800.” Look for zero exact matches and an alternative €129 over budget. The cap stays at €800 until you choose **Raise budget to €929** or accept in chat.
+
+Without credentials, use the date picker and budget field for steps 3 and 4. You can also [replay the full chat journey offline](docs/demo-checks.md).
+
+## Verify the app
+
+Stop the development server before building. Run the following checks without a gateway key.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run eval
+npm run build
+npm start
+```
+
+Open [localhost:3000](http://localhost:3000) to inspect the production build. With credentials, `npm run test:live` asks one question about flights. Run `npm run eval:live -- bali-recovery` for the four-message conversation. Both live commands can consume gateway credits. See [evaluation instructions](docs/local-evaluations.md) for JSON reports, scoring and optional cost rates.
+
+## Review the work
+
+- [Design choices and trade-offs](docs/choices.md) explain search, chat, model limits and proposed product metrics.
+- [Demo checks](docs/demo-checks.md) record desktop and mobile results and a test-first interview change.
+- [Hiring brief](docs/project-requirements.md) and [implementation tickets](.scratch/trip-search/spec.md#implementation-tickets) describe the scope.
+- [AI workflow](ai-logs/README.md), [agent instructions](AGENTS.md), [skills](.agents/skills/) and [assistant prompts](src/lib/faq/prompt.ts) show how the work progressed. Run `git log --oneline --no-merges` for the implementation history.

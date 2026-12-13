@@ -12,16 +12,22 @@ Target: Day 4
 
 ## Acceptance criteria
 
-- [ ] Document Node.js 24 and npm setup, optional settings, the sample date, operation with and without model credentials, lint, production build, tests and evaluation commands.
-- [ ] Write the short choices document covering scope, agent autonomy, availability checks, state, retrieval, model cost and latency, quality evidence and how to measure impact. Distinguish measured results from proposed metrics.
-- [ ] Keep agent configuration, prompts, relevant workflow notes and meaningful commits visible without secrets. Include a working deployment link when available.
+- [x] Document Node.js 24 and npm setup, optional settings, the sample date, operation with and without model credentials, lint, production build, tests and evaluation commands.
+- [x] Write the short choices document covering scope, agent autonomy, availability checks, state, retrieval, model cost and latency, quality evidence and how to measure impact. Distinguish measured results from proposed metrics.
+- [x] Keep agent configuration, prompts, relevant workflow notes and meaningful commits visible without secrets. Include a working deployment link when available.
 
 ## Tests to deliver
 
-- [ ] From a fresh checkout, follow the run instructions and verify installation, lint, production build, tests and local evaluations. Check the missing-key experience and the configured interaction separately.
-- [ ] Run all four [brief acceptance checks](../spec.md#acceptance-checks-against-the-hiring-brief) in clean sessions on desktop and mobile. Inspect chat text, cards, comparison, details and alternatives. Record outcomes, blockers and any unrun checks.
-- [ ] Rehearse a small live change and exercise a check that proves its effect. Confirm a reviewer can reproduce the demo and see the evidence behind the stated results.
+- [x] From a fresh checkout, follow the run instructions and verify installation, lint, production build, tests and local evaluations. Check the missing-key experience and the configured interaction separately.
+- [x] Run all four [brief acceptance checks](../spec.md#acceptance-checks-against-the-hiring-brief) in clean sessions on desktop and mobile. Inspect chat text, cards, comparison, details and alternatives. Record outcomes, blockers and any unrun checks.
+- [x] Rehearse a small live change and exercise a check that proves its effect. Confirm a reviewer can reproduce the demo and see the evidence behind the stated results.
 
 [Back to the V1 plan](../spec.md#implementation-tickets)
 
 ## Comments
+
+### Verification on 13 December 2026
+
+- [Run instructions](../../../README.md), [design choices](../../../docs/choices.md) and [workflow notes](../../../ai-logs/README.md) link the configuration, prompts and implementation history. No hosted URL was available. [Ticket 11](11-deploy-demo.md) covers deployment.
+- A clean worktree from `cb48b3d` passed installation on Node.js 24.22.3 and npm 11.19.1, lint, type checking, all 68 tests, all 40 offline trials and the production build. Development and production both served the trip finder.
+- The [browser replay and interview exercise](../../../docs/demo-checks.md) record all four checks at 1440 px and 390 px, missing-key behavior, the isolated ranking change and remaining limits. The browser used scripted replies. A separate live FAQ smoke test passed with Qwen and a matching source.
