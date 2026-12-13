@@ -6,7 +6,7 @@ type TripMatch = {
   excerpts: { source: string; text: string }[];
 };
 
-function excerpt(parts: string[], terms: Set<string>) {
+function excerpt(parts: string[], terms: Set<string>, verbatim = false) {
   // Quote one original field instead of stitching the title and description together.
   for (const text of parts) {
     for (const word of words(text)) {
@@ -15,14 +15,15 @@ function excerpt(parts: string[], terms: Set<string>) {
 
       const start = Math.max(0, word.index - 90);
       const end = start + 238;
+      if (verbatim) return text.slice(start, end).trim();
       return (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
     }
   }
   return "";
 }
 
-export function createTripIndex(trips: readonly BrowseTrip[]) {
-  const passages = trips.flatMap((trip) => [
+export function tripPassages(trip: BrowseTrip) {
+  return [
     {
       tripId: trip.id,
       source: "Overview",
@@ -35,7 +36,11 @@ export function createTripIndex(trips: readonly BrowseTrip[]) {
       source: `Day ${day.day}`,
       parts: [day.title, ...day.highlights],
     })),
-  ]);
+  ];
+}
+
+export function createTripIndex(trips: readonly BrowseTrip[], forEvidence = false) {
+  const passages = trips.flatMap(tripPassages);
   const scorePassages = createBM25(passages, (passage) => passage.parts.join(" "));
 
   return (query: string) => {
@@ -48,7 +53,9 @@ export function createTripIndex(trips: readonly BrowseTrip[]) {
     for (const { tripId, source, parts, score } of ranked) {
       // The best passage sets each trip's score so longer itineraries get no bonus.
       const match = matches.get(tripId) ?? { score, excerpts: [] };
-      match.excerpts.push({ source, text: excerpt(parts, terms) });
+      const texts = forEvidence ? parts.map(part => excerpt([part], terms, true)).filter(Boolean)
+        : [excerpt(parts, terms)];
+      for (const text of texts) match.excerpts.push({ source, text });
       matches.set(tripId, match);
     }
     return matches;
