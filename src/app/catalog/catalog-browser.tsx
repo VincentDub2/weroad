@@ -3,11 +3,13 @@
 import { format, parseISO } from "date-fns";
 import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { FaqChat } from "@/components/faq-chat";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { BrowsableTrip, BrowseTrip, Departure } from "./browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "./current-search";
+import { useSearchSession } from "./search-session";
 import { RankingControls, SearchControls } from "./search-controls";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -181,18 +183,13 @@ function ReferenceDatePicker({ value, onChange }: { value: string; onChange: (da
 
 export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; initialDate: string }) {
   const initial: CurrentSearch = { partySize: 1, referenceDate: initialDate };
-  const [filters, setFilters] = useState(initial);
-  const [openTrip, setOpenTrip] = useState<BrowsableTrip>();
+  const chat = useSearchSession(initial);
+  const { session, update, reset } = chat;
+  const { filters } = session;
+  const [opened, setOpened] = useState<{ tripId: number; filters: CurrentSearch }>();
   const search = useMemo(() => createTripSearch(trips), [trips]);
-  const results = search(filters);
-
-  function update(changes: Partial<CurrentSearch>) {
-    setFilters(current => ({ ...current, ...changes }));
-  }
-
-  function reset() {
-    setFilters(initial);
-  }
+  const results = useMemo(() => session.results ?? search(filters), [filters, search, session.results]);
+  const openTrip = opened?.filters === filters && results.find((trip) => trip.id === opened.tripId);
 
   return (
     <>
@@ -206,6 +203,8 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
           <ReferenceDatePicker value={filters.referenceDate} onChange={(referenceDate) => update({ referenceDate })} />
         </div>
       </section>
+      <div className="catalog-search-layout" data-chat-open={session.open}>
+        <FaqChat chat={chat} />
       <section className="catalog-results" aria-labelledby="catalog-results-title">
         <div className="catalog-results-heading">
           <h2 id="catalog-results-title">Available trips</h2>
@@ -215,7 +214,7 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
         {results.length ? (
           <div className="catalog-grid">
             {results.map((trip) => (
-              <TripCard key={trip.id} trip={trip} filters={filters} onOpen={() => setOpenTrip(trip)} />
+              <TripCard key={trip.id} trip={trip} filters={filters} onOpen={() => setOpened({ tripId: trip.id, filters })} />
             ))}
           </div>
         ) : (
@@ -225,7 +224,8 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
           </div>
         )}
       </section>
-      {openTrip && <DeparturePicker trip={openTrip} close={() => setOpenTrip(undefined)} />}
+      </div>
+      {openTrip && <DeparturePicker trip={openTrip} close={() => setOpened(undefined)} />}
     </>
   );
 }

@@ -46,7 +46,7 @@ function TravelDates({ filters, update }: Controls) {
           >
             <CalendarDays aria-hidden="true" />
             {from && to ? `${format(from, "d MMM yy")} – ${format(to, "d MMM yy")}`
-              : from ? `From ${format(from, "d MMM yyyy")}` : "Any dates"}
+              : from ? `From ${format(from, "d MMM yyyy")}` : to ? `Until ${format(to, "d MMM yyyy")}` : "Any dates"}
             <ChevronDown aria-hidden="true" />
           </Button>
         </Dialog.Trigger>

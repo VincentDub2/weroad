@@ -1,74 +1,62 @@
 "use client";
 
-import { ArrowUp, ExternalLink, MessageCircle, X } from "lucide-react";
-import { Dialog } from "radix-ui";
+import { ArrowUp, ExternalLink, MessageCircle, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent, type FaqSource } from "@/lib/faq/chat-events";
-import { cn } from "@/lib/utils";
+import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
+import { Button } from "@/components/ui/button";
+import { interruptedMessage, type SearchSession } from "@/app/catalog/search-session";
 
-const suggestions = ["Are flights included?", "Can I change my booking?"];
-const interruptedMessage = "The reply was interrupted. You can try asking again.";
+const suggestions = ["Help me find a trip", "Are flights included?"];
 
-type Turn = {
-  question: string;
-  answer: string;
-  sources: FaqSource[];
-  status?: string;
-};
-
-export function FaqChat({ className }: { className?: string }) {
+export function FaqChat({ chat }: { chat: SearchSession }) {
+  const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const element = transcript.current;
     if (element) element.scrollTop = element.scrollHeight;
   }, [turns, pending]);
 
-  async function checkAvailability(open: boolean) {
+  useEffect(() => {
     if (!open) return;
-    try {
-      const response = await fetch("/api/chat", { cache: "no-store" });
-      if (!response.ok) throw new Error();
-      const { enabled } = await response.json();
-      setAvailability(Boolean(enabled));
-    } catch {
-      setAvailability("error");
-    }
-  }
+    const controller = new AbortController();
+    fetch("/api/chat", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const { enabled } = await response.json();
+        if (!controller.signal.aborted) setAvailability(Boolean(enabled));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAvailability("error");
+      });
+    return () => controller.abort();
+  }, [open]);
 
   async function send(question: string) {
-    if (availability !== true || pending || !question.trim()) return;
-    const turn: Turn = { question: question.trim(), answer: "", sources: [] };
-    const position = turns.length;
-    setTurns([...turns, { ...turn }]);
-    setDraft("");
-    setPending(true);
-
-    const updateTurn = () => {
-      const snapshot = { ...turn, sources: [...turn.sources] };
-      setTurns((current) => current.map((entry, index) => index === position ? snapshot : entry));
-    };
+    if (availability !== true || !question.trim()) return;
+    const turn = start(question.trim());
+    if (!turn) return;
+    const { controller, currentSearch, history } = turn;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: turn.question }),
+        body: JSON.stringify({ question: question.trim(), currentSearch, history }),
+        signal: controller.signal,
       });
-      if (response.status === 503) {
+      if (response.status === 503 && !controller.signal.aborted) {
         setAvailability(false);
-        turn.status = "Chat is unavailable.";
+        finish(controller, "Chat is unavailable.");
         return;
       }
       if (!response.ok || !response.body) throw new Error();
 
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
-      let finished = false;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -76,54 +64,60 @@ export function FaqChat({ className }: { className?: string }) {
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
         for (const line of lines) {
-          if (!line) continue;
-          const event: ChatEvent = JSON.parse(line);
-          if (event.type === "text_delta") turn.answer += event.text;
-          if (event.type === "source") turn.sources.push(event);
-          if (event.type === "interrupted") turn.status = interruptedMessage;
-          if (event.type === "done" || event.type === "interrupted") finished = true;
+          if (line) receive(controller, JSON.parse(line) as ChatEvent);
         }
-        updateTurn();
       }
-      if (!finished) turn.status = interruptedMessage;
     } catch {
-      turn.status = interruptedMessage;
+      // A manual stop or reset has already finalized its turn.
     } finally {
-      updateTurn();
-      setPending(false);
+      finish(controller, interruptedMessage);
     }
   }
 
   return (
-    <Dialog.Root onOpenChange={checkAvailability}>
-      <Dialog.Trigger
-        className={cn(
-          "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#d62643] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#b81d36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700",
-          className,
-        )}
-      >
-        <MessageCircle aria-hidden="true" size={17} />
-        Ask a question
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/45 data-[state=open]:animate-in data-[state=open]:fade-in" />
-        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex h-[min(90dvh,39rem)] flex-col overflow-hidden rounded-t-[1.75rem] border border-slate-200 bg-white text-slate-950 shadow-2xl data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-3 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[min(43rem,calc(100dvh-3rem))] sm:w-[27rem] sm:rounded-[1.75rem]">
+    <aside className="catalog-chat">
+      {!open ? (
+        <Button
+          ref={trigger}
+          type="button"
+          className="cursor-pointer rounded-full bg-[#d62643] text-white hover:bg-[#b81d36]"
+          onClick={() => {
+            setAvailability(null);
+            setOpen(true);
+            requestAnimationFrame(() => panel.current?.focus());
+          }}
+        >
+          <MessageCircle aria-hidden="true" size={17} />
+          Refine your search in chat
+        </Button>
+      ) : (
+        <section
+          ref={panel}
+          tabIndex={-1}
+          aria-labelledby="trip-chat-title"
+          className="flex h-[min(34rem,75dvh)] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-950 shadow-sm focus-visible:outline-2 focus-visible:outline-rose-700"
+        >
           <div className="flex items-start gap-3 border-b border-slate-100 px-5 py-5">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700">
               <MessageCircle aria-hidden="true" size={20} />
             </div>
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-base font-bold tracking-tight">WeRoad trip assistant</Dialog.Title>
-              <Dialog.Description className="mt-0.5 text-sm text-slate-600">
-                Ask about flights, bookings or traveling with WeRoad.
-              </Dialog.Description>
+              <h2 id="trip-chat-title" className="text-base font-bold tracking-tight">WeRoad trip assistant</h2>
+              <p className="mt-0.5 text-sm text-slate-600">Find trip ideas, change your search or ask a question.</p>
             </div>
-            <Dialog.Close
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               aria-label="Close chat"
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-rose-700"
+              className="shrink-0 cursor-pointer rounded-full"
+              onClick={() => {
+                setOpen(false);
+                requestAnimationFrame(() => trigger.current?.focus());
+              }}
             >
               <X aria-hidden="true" size={19} />
-            </Dialog.Close>
+            </Button>
           </div>
 
           <div
@@ -181,7 +175,7 @@ export function FaqChat({ className }: { className?: string }) {
                 ))}
                 {status && <p role="status" className="text-sm text-slate-600">{status}</p>}
                 {pending && index === turns.length - 1 && !answer && !status && (
-                  <p role="status" className="text-sm text-slate-600">Checking the FAQs…</p>
+                  <p role="status" className="text-sm text-slate-600">Working on your request…</p>
                 )}
               </div>
             ))}
@@ -207,17 +201,24 @@ export function FaqChat({ className }: { className?: string }) {
               maxLength={maxQuestionLength}
               disabled={availability !== true}
             />
-            <button
-              type="submit"
-              aria-label="Send question"
-              disabled={availability !== true || pending || !draft.trim()}
-              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-[#d62643] text-white hover:bg-[#b81d36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-default disabled:bg-slate-200 disabled:text-slate-500"
-            >
-              <ArrowUp aria-hidden="true" size={18} />
-            </button>
+            {pending ? (
+              <Button type="button" variant="outline" size="icon" aria-label="Stop reply"
+                className="size-10 shrink-0 cursor-pointer rounded-full" onClick={stop}>
+                <Square aria-hidden="true" size={16} />
+              </Button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Send question"
+                disabled={availability !== true || pending || !draft.trim()}
+                className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-[#d62643] text-white hover:bg-[#b81d36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-default disabled:bg-slate-200 disabled:text-slate-500"
+              >
+                <ArrowUp aria-hidden="true" size={18} />
+              </button>
+            )}
           </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </section>
+      )}
+    </aside>
   );
 }

@@ -1,16 +1,21 @@
+import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessageChunk } from "@langchain/core/messages";
 import { createAgent, createMiddleware, tool } from "langchain";
 import { z } from "zod";
 import { faqAnswer } from "./answer";
 import type { ChatEvent } from "./chat-events";
-import { faqSystemPrompt } from "./prompt";
+import { faqSystemPrompt, tripSystemPrompt } from "./prompt";
+import type { ChatHistory } from "./search-context";
+import { tripTools } from "./trip-tools";
 import { mentionedDestinations, searchFaqs, type Faq } from "./search";
 
 export const defaultLimits = { modelCalls: 10, toolCalls: 20, elapsedMs: 60_000 };
 
 type TurnOptions = {
   model: BaseChatModel;
+  currentSearch?: CurrentSearch;
+  history?: ChatHistory;
   limits?: typeof defaultLimits;
   signal?: AbortSignal;
   now?: () => number;
@@ -20,7 +25,7 @@ type Limit = Exclude<Extract<ChatEvent, { type: "interrupted" }>["reason"], "pro
 
 export async function streamFaqTurn(
   question: string,
-  { model, limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
+  { model, currentSearch, history = [], limits = defaultLimits, signal, now = () => performance.now() }: TurnOptions,
   emit: (event: ChatEvent) => void,
 ) {
   const startedAt = now();
@@ -52,6 +57,12 @@ export async function streamFaqTurn(
   }
 
   const destinations = mentionedDestinations(question);
+  if (!destinations.length && currentSearch?.query) {
+    destinations.push(...mentionedDestinations(currentSearch.query));
+  }
+  let faqRequested = false;
+  let tripRequested = false;
+  const catalog = currentSearch && tripTools(currentSearch, emit, requireTime);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
     ({ query, destination }) => {
@@ -72,29 +83,48 @@ export async function streamFaqTurn(
 
   const agent = createAgent({
     model,
-    tools: [faqTool],
-    systemPrompt: faqSystemPrompt,
+    tools: [faqTool, ...(catalog?.tools ?? [])],
+    systemPrompt: catalog
+      ? [faqSystemPrompt, tripSystemPrompt,
+        "Current search from the application (JSON data):",
+        JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
+      ].join("\n")
+      : faqSystemPrompt,
     middleware: [
       createMiddleware({
         name: "TurnLimits",
-        wrapModelCall(request, handler) {
+        async wrapModelCall(request, handler) {
           requireBudget();
           modelCalls += 1;
-          return handler(request);
+          const response = await handler(request);
+          if (AIMessageChunk.isInstance(response)) {
+            for (const call of response.tool_call_chunks ?? []) {
+              if (call.name !== "updateSearchFilters") continue;
+              // LangChain may repair partial tool JSON for display. Writes require complete JSON.
+              JSON.parse(call.args ?? "");
+            }
+          }
+          return response;
         },
         wrapToolCall(request, handler) {
           requireBudget();
           toolCalls += 1;
+          if (request.toolCall.name === "searchFaqs") faqRequested = true;
+          else tripRequested = true;
           return handler(request);
         },
       }),
     ],
   });
 
-  const answer = faqAnswer(question, articles, emit);
+  const answer = faqAnswer(question, articles, emit, catalog ? () => ({ faqRequested, tripRequested }) : undefined);
+  const messages = history.flatMap(({ question, answer }) => [
+    { role: "user", content: question },
+    ...(answer ? [{ role: "assistant", content: answer }] : []),
+  ]);
   try {
     const stream = await agent.stream(
-      { messages: [{ role: "user", content: question }] },
+      { messages: [...messages, { role: "user", content: question }] },
       {
         streamMode: "messages",
         recursionLimit: 2 * limits.modelCalls + 10,
@@ -103,7 +133,7 @@ export async function streamFaqTurn(
     );
     for await (const [chunk] of stream) {
       requireTime();
-      if (AIMessageChunk.isInstance(chunk) && chunk.text && articles.size) {
+      if (AIMessageChunk.isInstance(chunk) && chunk.text && (articles.size || catalog)) {
         answer.write(chunk.text);
       }
     }
