@@ -111,68 +111,108 @@
 }
 
 .catalog-controls {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px 28px;
-  margin-block: 16px 31px;
-  padding: 14px 20px;
+  --background: var(--catalog-mist);
+  --border: var(--catalog-line);
+  margin-block: 16px 25px;
+  padding: 18px 20px 10px;
   background: white;
   border: 1px solid var(--catalog-line);
   border-radius: 12px;
 }
 
-.catalog-simulation,
+.catalog-search-fields {
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(240px, 0.75fr) 90px minmax(252px, 0.8fr);
+  gap: 14px;
+}
+
+.catalog-search-fields label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.catalog-search-fields div > label {
+  margin-bottom: 5px;
+}
+
+.catalog-search-fields input,
+.catalog select {
+  min-width: 0;
+  padding-inline: 10px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 8px;
+  background: var(--catalog-mist);
+  color: var(--catalog-ink);
+  height: 44px;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.catalog-search-fields input {
+  width: 100%;
+}
+
+.catalog-search-fields input[type="search"] {
+  padding-left: 38px;
+}
+
+.catalog select {
+  cursor: pointer;
+  font-size: 0.9rem;
+  flex: none;
+}
+
+.catalog-ranking,
+.catalog-ranking label,
 .catalog-control-fields,
-.catalog-control-fields label {
+.catalog-simulation {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.catalog-control-fields {
+  margin-top: 12px;
+  justify-content: space-between;
+  color: var(--catalog-muted);
 }
 
 .catalog-simulation {
-  color: var(--catalog-muted);
-  font-size: 0.9rem;
+  font-weight: 500;
 }
 
 .catalog-simulation svg {
   color: var(--catalog-red);
-  flex: none;
 }
 
-.catalog-control-fields {
-  --background: var(--catalog-mist);
-  --border: var(--catalog-line);
-  flex-wrap: wrap;
-  gap: 10px 24px;
+.catalog-ranking {
+  margin-left: auto;
+  gap: 8px 18px;
 }
 
-.catalog-control-fields label {
-  font-size: 0.875rem;
-  font-weight: 650;
-  gap: 8px;
+.catalog-ranking select {
+  background: white;
+  height: 36px;
 }
 
-.catalog-control-fields input {
-  min-height: 38px;
-  border: 1px solid var(--catalog-line);
-  border-radius: 7px;
-  padding: 4px 8px;
-  background: var(--catalog-mist);
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--catalog-ink);
-  min-width: 0;
+.catalog-mood {
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+  color: var(--catalog-muted);
 }
 
-.catalog-control-fields input[type="number"] {
-  width: 4rem;
+.catalog-mood::first-letter {
+  text-transform: uppercase;
 }
 
 .catalog-results-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 7px 16px;
   margin-bottom: 15px;
@@ -234,8 +274,12 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  margin-block: 10px 15px;
   overflow: hidden;
+}
+
+.catalog-description,
+.catalog-excerpt {
+  margin-block: 10px 15px;
   color: var(--catalog-muted);
   font-size: 0.9rem;
   line-height: 1.5;
@@ -284,8 +328,7 @@
   color: var(--catalog-muted);
 }
 
-.catalog-card-footer button,
-.catalog-empty button {
+.catalog-card-footer button {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -299,8 +342,7 @@
   cursor: pointer;
 }
 
-.catalog-card-footer button:hover,
-.catalog-empty button:hover {
+.catalog-card-footer button:hover {
   background: #fce1e6;
 }
 
@@ -430,12 +472,23 @@
   background: #9e182c;
 }
 
-.catalog :is(button, input, a):focus-visible {
+.catalog :is(button, input, select, a):focus-visible {
   outline: 3px solid #197acc;
   outline-offset: 3px;
 }
 
+@media (max-width: 1000px) {
+  .catalog-search-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (max-width: 960px) {
+  .catalog-ranking {
+    width: 100%;
+    margin-left: 0;
+  }
+
   .catalog-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -473,6 +526,35 @@
 
   .catalog-controls {
     padding: 12px;
+    margin-bottom: 18px;
+  }
+
+  .catalog-search-fields {
+    grid-template-columns: 1fr 84px;
+    gap: 10px;
+  }
+
+  .catalog-search-fields > :first-child,
+  .catalog-search-fields > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .catalog-ranking {
+    gap: 8px;
+  }
+
+  .catalog-ranking label {
+    display: grid;
+    gap: 3px;
+  }
+
+  .catalog-ranking select {
+    padding-inline: 4px;
+  }
+
+  .catalog-ranking button {
+    align-self: flex-end;
+    margin-left: auto;
   }
 
   .catalog-grid {
@@ -487,13 +569,119 @@
     width: 100%;
   }
 
-  .catalog-control-fields > * {
+  .catalog-control-fields > :last-child {
     justify-content: space-between;
+  }
+}
+
+@media (max-width: 395px) {
+  .catalog-search-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 440px) {
   .catalog-product {
     display: none;
+  }
+}
+
+.travel-dates-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: safe center;
+  overflow: auto;
+  background: rgb(16 28 44 / 50%);
+  padding: 8px;
+}
+
+.travel-dates-panel {
+  display: grid;
+  gap: 12px;
+  padding: clamp(12px, 4vw, 20px);
+  border-radius: 16px;
+  background: white;
+  color: var(--catalog-ink);
+  box-shadow: 0 16px 48px rgb(16 28 44 / 18%);
+}
+
+.travel-dates-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f3f5f8;
+}
+
+.travel-dates-mode label {
+  padding: 8px 0;
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.travel-dates-mode input {
+  position: absolute;
+  opacity: 0;
+}
+
+.travel-dates-mode label:has(:checked) {
+  color: var(--catalog-red);
+  background: white;
+  box-shadow: 0 1px 4px rgb(16 28 44 / 16%);
+}
+
+.travel-dates-mode label:has(:focus-visible) {
+  outline: 2px solid #197acc;
+}
+
+.travel-dates-grid {
+  --cell-size: clamp(30px, min(11.8vw, (100dvh - 260px) / 8), 44px);
+}
+
+.travel-dates-grid button {
+  transition-property: background-color, color;
+}
+
+.travel-dates-presets {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid #dce1e7;
+}
+
+@media (min-width: 550px) and (max-height: 610px) {
+  .travel-dates-panel {
+    grid-template-columns: 210px auto;
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 24px;
+    padding: 12px;
+  }
+
+  .travel-dates-grid {
+    grid-area: 1 / 2 / -1 / 3;
+    --cell-size: min(42px, (100dvh - 84px) / 8, (100vw - 280px) / 7);
+    align-self: center;
+  }
+
+  .travel-dates-mode {
+    grid-template-columns: 1fr;
+  }
+
+  .travel-dates-presets {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: end;
+    border: 0;
+    padding: 0;
+  }
+
+  .travel-dates-presets button:last-child {
+    grid-column: 1 / -1;
   }
 }

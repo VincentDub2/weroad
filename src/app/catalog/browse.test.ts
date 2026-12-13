@@ -20,6 +20,10 @@ function trip(id: number, scheduledDepartures: Departure[]): BrowseTrip {
   return {
     id,
     title: "Test trip",
+    destination: "Italy",
+    description: "Test itinerary",
+    itinerary: [],
+    moods: { party: 0, relax: 0, nature: 0, culture: 0, history: 0 },
     destinationLabel: "Test destination",
     url: "https://www.weroad.com/destinations/test",
     shortDescription: "A sample itinerary.",
@@ -85,4 +89,59 @@ test("the full sample catalog can be browsed with the default date and one trave
   assert.equal(trips.length, 50);
   assert.equal(trips.reduce((total, { scheduledDepartures }) => total + scheduledDepartures.length, 0), 500);
   assert.equal(browseTrips(trips, { referenceDate, partySize: 1 }).length, 50);
+});
+
+const january = {
+  referenceDate,
+  partySize: 1,
+  from: "2027-01-01",
+  to: "2027-01-31",
+  budgetEur: 1000,
+};
+
+test("Bali in January under €1,000 features the cheapest or the earliest eligible departure", () => {
+  const bali = trips.filter(({ id }) => id === 15);
+  const [trip] = browseTrips(bali, january);
+  assert.equal(trip.featuredDeparture.id, "15-9");
+  assert.equal(trip.featuredDeparture.priceEur, 879);
+  assert.deepEqual(trip.departures.map(({ id }) => id), ["15-9", "15-8", "15-6"]);
+  const [earliest] = browseTrips(bali, { ...january, feature: "earliest" });
+  assert.equal(earliest.featuredDeparture.id, "15-6");
+});
+
+test("the €879 Bali departure fits exactly at €1,758 for two travelers", () => {
+  const bali = trips.filter(({ id }) => id === 15);
+  const two = { ...january, partySize: 2 };
+  assert.equal(browseTrips(bali, two)[0].departures.length, 3);
+  const group = { ...two, budgetScope: "party" as const, budgetEur: 1758 };
+  assert.deepEqual(browseTrips(bali, group)[0].departures.map(({ id }) => id), ["15-9"]);
+  assert.deepEqual(browseTrips(bali, { ...group, budgetEur: 1757 }), []);
+});
+
+test("Costa Rica 13-7 leaves in December but returns outside the travel window", () => {
+  const costaRica = trips.filter(({ id }) => id === 13);
+  const december = { referenceDate, partySize: 1, from: "2026-12-01", to: "2026-12-31" };
+  const [wholeTrip] = browseTrips(costaRica, december);
+  assert.deepEqual(wholeTrip.departures.map(({ id }) => id), ["13-5"]);
+  const [leaving] = browseTrips(costaRica, { ...december, dateMode: "departure" });
+  assert.deepEqual(leaving.departures.map(({ id }) => id), ["13-5", "13-7"]);
+});
+
+test("dates and price must fit the same departure, including both boundaries", () => {
+  const options = [trip(1, [
+    departure("in-window", { priceEur: 601 }),
+    departure("affordable", { startingDate: "2026-10-18", endingDate: "2026-10-21" }),
+  ])];
+  const window = { referenceDate, partySize: 1, from: "2026-10-17", to: "2026-10-20" };
+  assert.deepEqual(browseTrips(options, { ...window, budgetEur: 600 }), []);
+  assert.equal(browseTrips(options, { ...window, budgetEur: 601 })[0].featuredDeparture.id, "in-window");
+});
+
+test("next month follows the reference date across the new year", () => {
+  const bali = trips.filter(({ id }) => id === 15);
+  const filters = { partySize: 1, relativeDates: "next-month" as const };
+  const [december] = browseTrips(bali, { ...filters, referenceDate: "2026-12-03" });
+  assert.equal(december.featuredDeparture.id, "15-9");
+  const [january] = browseTrips(bali, { ...filters, referenceDate: "2027-01-01" });
+  assert.deepEqual(january.departures.map(({ id }) => id), ["15-10"]);
 });
