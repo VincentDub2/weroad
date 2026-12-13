@@ -50,8 +50,12 @@ function verifies(activity: string, tripId: number, passage: Passage) {
     && /\bcooking class\b/i.test(passage.text);
 }
 
+export function labeledTripIds(activity: string) {
+  return labels[key(activity)].map(label => label.tripId).sort((a, b) => a - b);
+}
+
 export function recall(activity: string, searches: Candidate[][]) {
-  const ids = labels[key(activity)].map(label => label.tripId).sort((a, b) => a - b);
+  const ids = labeledTripIds(activity);
   const hits = searches.map(candidates => candidates.filter(candidate =>
     candidate.excerpts.some(passage => supports(activity, candidate.tripId, passage))).map(c => c.tripId));
   const missing = ids.filter(id => !hits.some(found => found.includes(id)));
