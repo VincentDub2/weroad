@@ -94,8 +94,8 @@ Keep filters and the full results list on the search page. In chat, the assistan
 
 ### Search state and streaming
 
-- The application owns the current search. Keep it, the conversation and the separate activity checks in React state and `sessionStorage` so they survive a refresh in the same tab. Reset clears them. Do not share verification across sessions.
-- Send the current search and recent conversation history with each turn. Include ordered references to past recommendations so the agent can resolve “the second one.” Omitted constraints survive, explicit removals clear them and the latest manual edits override earlier messages.
+- The application owns the current search and its activity checks. React and `sessionStorage` keep the same-tab display, including the draft, visible replies and original trip cards. **New chat** clears the conversation and its agent memory while preserving the current search. **Reset** also restores the initial search.
+- [Ticket 21](issues/21-checkpointed-conversations.md) replaces the eight-turn replay with a LangGraph thread. Send only the new question, the conversation identifier and current search context. The latest validated search and activity checks override earlier messages. Preserve ordered trip and departure references so the agent can resolve “the second one.”
 - Keep one stream. Apply validated filters and catalog results immediately on `search_updated`. Only `trips_shown` attaches cards to the active reply. Hypothetical searches can produce cards without changing filters. A refinement can change filters without producing cards.
 - Preserve successful updates and any cards already received if a reply stops early. Explain the interruption. [Ticket 16](issues/16-conversational-trip-cards.md) revises the card display rule in [ADR 0001](../../docs/adr/0001-stream-search-updates.md) because the agent can run several searches before deciding what to recommend.
 
@@ -170,7 +170,7 @@ Use the full sample catalog and the demo reference date. Start with one traveler
 
 - Dedicated comparison mode, chat starter chips, separate chat filters and a new state management library. Revisit Zustand if a concrete need emerges.
 - Booking, authentication, live inventory integrations, multilingual support and production-scale infrastructure.
-- Databases, shared verification caches, memory across sessions, undo and background activity verification.
+- Databases beyond optional PostgreSQL for LangGraph checkpoints, shared verification caches, memory across unrelated conversations, undo and background activity verification. Local reviewers can run the app without a database.
 - Multiple agents, a dedicated intent classifier, automatic model fallback, a fixed activity taxonomy and curated synonym lists.
 - Embeddings, hybrid retrieval and reranking in V1. Only consider these after measuring BM25 failures. Fuzzy matching is an optional offline experiment.
 
@@ -220,3 +220,13 @@ Deliver and run the behavioral tests for each core ticket as part of that ticket
 | Next | [20 Inspect complete model inputs with the official Langfuse integration](issues/20-langfuse-langchain.md) | 17, 19 | High |
 
 The four brief requirements have direct coverage in tickets 03 and 05 for search context, 05 and 07 for refinements, 01 for availability, and 04 and 06 for alternatives. Tickets 09 and 10 verify these together.
+
+### Conversation memory follow-up
+
+Build on the native execution limits and official Langfuse integration from tickets 19 and 20. Keep the two changes independently reviewable.
+
+| Order | Ticket | Blocked by | Priority |
+|---|---|---|---|
+| 1 | [21 Give each conversation an isolated thread and a New chat action](issues/21-checkpointed-conversations.md) | 16, 18, 19, 20 | High |
+
+Use the same agent with `MemorySaver` for database-free local development and `PostgresSaver` when PostgreSQL is configured. Require durable storage for hosted chat. Verify the same journey locally and across independent Vercel requests with Neon. Keep conventional search usable when chat is unavailable.

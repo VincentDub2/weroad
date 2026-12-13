@@ -1,9 +1,10 @@
+import { MemorySaver } from "@langchain/langgraph";
 import { createHash } from "node:crypto";
 import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
-import { applySearchUpdate, chatHistory, editSearch, freshSession } from "@/app/catalog/search-session";
+import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
 import { findActivityCandidates } from "@/lib/faq/activity-evidence";
 import { defaultLimits } from "@/lib/faq/agent";
 import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
@@ -48,16 +49,20 @@ function probe([id, activity, queries]: typeof probes[number]): Trial {
 }
 
 export async function replay({ id, steps }: typeof scenarios[number], options: TrialOptions = {}): Promise<Trial> {
+  let thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
   let session = freshSession({ ...initial });
   const turns: Turn[] = [];
   for (const step of steps) {
     const start = performance.now();
     const previous = session.filters;
-    if (step.reset) session = freshSession({ ...initial });
+    if (step.reset) {
+      session = freshSession({ ...initial });
+      thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
+    }
     if (step.edit) session = editSearch(session, step.edit);
     if (step.seed) session.activityChecks = structuredClone(step.seed);
     const { events, searches, explored, calls, usage, limits, providerError } = await play(step, {
-      filters: session.filters, checks: session.activityChecks, history: chatHistory(session.turns),
+      filters: session.filters, checks: session.activityChecks, thread,
     }, options);
     const interruption = events.find(e => e.type === "interrupted")?.reason;
     const issues: Issue[] = [];
@@ -82,7 +87,6 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
       }
     }
     const shown = events.filter(e => e.type === "trips_shown").map(e => e.recommendations);
-    if (step.question) session.turns.push({ recommendations: shown[0], question: step.question, answer: answer.slice(0, 4000), sources });
     const search = (filters: CurrentSearch) => searchWithActivityChecks(catalog, filters, session.activityChecks);
     const display = searchWithAlternatives(search, session.filters);
     const result = {

@@ -5,19 +5,42 @@ import { streamFaqTurn } from "@/lib/faq/agent";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
 import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
 import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
-import { chatHistorySchema, currentSearchSchema } from "@/lib/faq/search-context";
+import { currentSearchSchema } from "@/lib/faq/search-context";
+import { checkpoints } from "@/lib/faq/checkpoints";
+import { openThread, owner, sameOrigin, storageUnavailable } from "./thread";
 
-export function GET() {
-  return Response.json({ enabled: Boolean(gatewayKey()) }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+export async function GET(request: Request) {
+  const { headers } = owner(request);
+  if (!gatewayKey()) return Response.json({ enabled: false }, { headers });
+  try {
+    await checkpoints();
+    return Response.json({ enabled: true }, { headers });
+  } catch {
+    return Response.json({ enabled: false, message: storageUnavailable }, { headers });
+  }
+}
+
+export async function DELETE(request: Request) {
+  if (!sameOrigin(request)) return new Response(null, { status: 403 });
+  const body = await request.json().catch(() => null);
+  const context = await openThread(request, body?.sessionId, 0);
+  if (context instanceof Response) return context;
+  try {
+    await context.thread.saver.deleteThread(context.thread.id);
+    return new Response(null, { status: 204 });
+  } catch {
+    return Response.json({ message: storageUnavailable }, { status: 503 });
+  } finally {
+    await context.release().catch(() => console.warn("Chat deletion lease release failed."));
+  }
 }
 
 export async function POST(request: Request) {
+  if (!sameOrigin(request)) return new Response(null, { status: 403 });
   const key = gatewayKey();
   if (!key) return Response.json({ message: missingKeyMessage }, { status: 503 });
 
-  const body: { sessionId?: unknown; question?: unknown; currentSearch?: unknown; history?: unknown; activityChecks?: unknown } | null = await request.json().catch(() => null);
+  const body: { sessionId?: unknown; question?: unknown; currentSearch?: unknown; continuation?: unknown; activityChecks?: unknown } | null = await request.json().catch(() => null);
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question || question.length > maxQuestionLength) {
     return Response.json(
@@ -27,9 +50,8 @@ export async function POST(request: Request) {
   }
 
   const currentSearch = currentSearchSchema.optional().safeParse(body?.currentSearch);
-  const history = chatHistorySchema.optional().safeParse(body?.history);
   const activityChecks = activityChecksSchema.default([]).safeParse(body?.activityChecks);
-  if (!currentSearch.success || !history.success || !activityChecks.success || !validateActivityEvidence(activityChecks.data)) {
+  if (!currentSearch.success || !activityChecks.success || !validateActivityEvidence(activityChecks.data)) {
     return Response.json({ message: "Invalid chat context." }, { status: 400 });
   }
 
@@ -39,40 +61,47 @@ export async function POST(request: Request) {
   const encoder = new TextEncoder();
   const config = langfuseConfig();
   const gateway = gatewayOptions(key, { streamUsage: Boolean(config) });
-  const trace = config && startTrace(config, body?.sessionId, { question, currentSearch: currentSearch.data });
+  const context = await openThread(request, body?.sessionId ?? crypto.randomUUID(), gateway.limits.elapsedMs, body?.continuation === true);
+  if (context instanceof Response) return context;
+  const { thread, sessionId, headers, release } = context;
+  const trace = config && startTrace(config, sessionId, { question, currentSearch: currentSearch.data });
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      let terminal: ChatEvent | undefined;
       function emit(event: ChatEvent) {
+        if (event.type === "done" || event.type === "interrupted") {
+          terminal = event;
+          return;
+        }
+        send(event);
+      }
+      function send(event: ChatEvent) {
         trace?.record(event);
         if (!signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       }
       if (trace?.url) emit({ type: "trace", url: trace.url });
       const run = () => streamFaqTurn(question, {
         ...gateway, callbacks: trace?.callbacks, currentSearch: currentSearch.data,
-        history: history.data, activityChecks: checks, signal,
+        thread, activityChecks: checks, signal,
       }, emit);
       const finished = (trace ? trace.run(run) : run())
-        .catch(() => emit({ type: "interrupted", reason: "provider" }));
-      if (trace) {
-        const delivery = finished.then(trace.send).catch(() => console.warn("Langfuse trace export failed."));
-        try {
-          after(delivery);
-        } catch {
-          // Direct CLI calls have no Next.js request scope. Delivery already started.
-        }
+        .catch(() => emit({ type: "interrupted", reason: "provider" }))
+        .then(async () => {
+          await release().catch(() => console.warn("Chat turn lease release failed."));
+          if (terminal) send(terminal);
+          if (!client.signal.aborted) controller.close();
+        });
+      const delivery = finished.then(trace?.send).catch(() => console.warn("Chat finalization failed."));
+      try {
+        after(delivery);
+      } catch {
+        // Direct CLI calls have no Next.js request scope. Delivery already started.
       }
-      void finished.then(() => {
-        if (!client.signal.aborted) controller.close();
-      });
     },
     cancel() {
       client.abort();
     },
   });
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
-  });
+  headers.set("Content-Type", "application/x-ndjson; charset=utf-8");
+  return new Response(stream, { headers });
 }

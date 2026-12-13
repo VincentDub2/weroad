@@ -26,6 +26,7 @@ const turnSchema = z.object({
 
 export const savedSession = z.object({
   sessionId: z.uuidv4().optional(),
+  pendingDeletion: z.array(z.uuidv4()).optional(),
   filters: currentSearchSchema,
   activityChecks: activityChecksSchema.default([]),
   turns: z.array(turnSchema),
@@ -52,14 +53,8 @@ export function applySearchUpdate(snapshot: Session, event: Extract<ChatEvent, {
   return { ...snapshot, filters: event.filters, results: event.results, exclusions: event.exclusions, activityChecks: event.activityChecks ?? [] };
 }
 
-export function chatHistory(turns: Session["turns"]) {
-  return turns.slice(-8).map(({ question, answer, recommendations }) => ({
-    question,
-    answer: answer.slice(0, 4000),
-    cards: recommendations?.trips.map(({ id, featuredDeparture }) => ({
-      tripId: id, departureId: featuredDeparture.id,
-    })),
-  }));
+export function newChat({ filters, activityChecks, results, exclusions }: Session): Session {
+  return { ...freshSession(filters), activityChecks, results, exclusions, open: true };
 }
 
 type Turn = Session["turns"][number];

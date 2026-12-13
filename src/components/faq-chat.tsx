@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square } from "lucide-react";
+import { ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
+import { AlertDialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/faq/chat-events";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
 }) {
   const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
+  const composer = useRef<HTMLInputElement>(null);
+  const [unavailable, setUnavailable] = useState(missingKeyMessage);
   const followReply = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,7 +33,8 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
     fetch("/api/chat", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error();
-        const { enabled } = await response.json();
+        const { enabled, message } = await response.json();
+        if (!controller.signal.aborted) setUnavailable(message ?? missingKeyMessage);
         if (!controller.signal.aborted) setAvailability(Boolean(enabled));
       })
       .catch(() => {
@@ -44,21 +48,21 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
     followReply.current = true;
     const turn = start(question.trim());
     if (!turn) return;
-    const { controller, sessionId, currentSearch, history, activityChecks } = turn;
+    const { controller, sessionId, currentSearch, continuation, activityChecks } = turn;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, question: question.trim(), currentSearch, history, activityChecks }),
+        body: JSON.stringify({ sessionId, question: question.trim(), currentSearch, continuation, activityChecks }),
         signal: controller.signal,
       });
-      if (response.status === 503 && !controller.signal.aborted) {
-        setAvailability(false);
-        finish(controller, "Chat is unavailable.");
+      if (!response.ok) {
+        const { message } = await response.json();
+        finish(controller, message ?? interruptedMessage);
         return;
       }
-      if (!response.ok || !response.body) throw new Error();
+      if (!response.body) throw new Error();
 
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -79,8 +83,16 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
     }
   }
 
+  const cleanup = !chat.cleaning && !!chat.session.pendingDeletion?.length && (
+    <div role="alert" className="mx-auto flex items-center gap-2 px-4 text-sm text-rose-800">
+      Previous chat memory could not be deleted.
+      <Button variant="link" onClick={chat.retryDeletion}>Retry cleanup</Button>
+    </div>
+  );
+
   return (
     <aside className="catalog-chat">
+      {!open && cleanup}
       {!open ? (
         <Button
           ref={trigger}
@@ -115,10 +127,40 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
             >
               <ArrowLeft aria-hidden="true" /> Back to search
             </Button>
-            <h1 id="trip-chat-title" className="text-right text-sm font-bold tracking-tight sm:text-base">
+            <h1 id="trip-chat-title" className="sr-only text-base font-bold tracking-tight sm:not-sr-only">
               <span className="text-[#b91f38]">WeRoad</span> trip assistant
             </h1>
+            <AlertDialog.Root>
+              <AlertDialog.Trigger asChild>
+                <Button type="button" variant="outline" className="cursor-pointer rounded-full"
+                  disabled={!turns.length && !draft}>
+                  <SquarePen aria-hidden="true" /> New chat
+                </Button>
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
+                <AlertDialog.Content
+                  className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl"
+                  onCloseAutoFocus={event => {
+                    event.preventDefault();
+                    composer.current?.focus();
+                  }}
+                >
+                  <AlertDialog.Title className="text-lg font-bold">Start a new chat?</AlertDialog.Title>
+                  <AlertDialog.Description className="my-4 text-sm leading-6 text-slate-600">
+                    This clears your messages, trip cards and the assistant’s memory. Your search stays the same.
+                  </AlertDialog.Description>
+                  <div className="flex justify-end gap-2">
+                    <AlertDialog.Cancel asChild><Button variant="outline">Cancel</Button></AlertDialog.Cancel>
+                    <AlertDialog.Action asChild>
+                      <Button variant="destructive" onClick={chat.newChat}>Start new chat</Button>
+                    </AlertDialog.Action>
+                  </div>
+                </AlertDialog.Content>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </header>
+          {cleanup}
 
           <div
             ref={scroller}
@@ -137,7 +179,7 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
               {availability === false && (
                 <div role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
                   <p className="font-semibold text-slate-950">Chat is unavailable</p>
-                  <p>{missingKeyMessage}</p>
+                  <p>{unavailable}</p>
                 </div>
               )}
               {availability === "error" && (
@@ -193,6 +235,7 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
           >
             <label htmlFor="faq-question" className="sr-only">Your question</label>
             <input
+              ref={composer}
               id="faq-question"
               className="min-w-0 flex-1 py-2 text-base outline-none disabled:opacity-70"
               type="text"
