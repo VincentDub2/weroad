@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@langchain/core": "^1.5.4",
@@ -29,6 +31,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }
