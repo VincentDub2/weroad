@@ -7,7 +7,8 @@ import { FaqChat } from "@/components/faq-chat";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { BrowsableTrip, BrowseTrip, Departure } from "./browse";
+import { DeveloperPanel } from "./developer-panel";
+import type { BrowsableTrip, BrowseTrip, Departure, Exclusions } from "./browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "./current-search";
 import { useSearchSession } from "./search-session";
 import { RankingControls, SearchControls } from "./search-controls";
@@ -197,10 +198,15 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
   const backButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<{ tripId: number; filters: CurrentSearch }>();
   const searchCatalog = useMemo(() => createTripSearch(trips), [trips]);
-  const search = useMemo(() => (filters: CurrentSearch) =>
-    searchWithActivityChecks(searchCatalog, filters, session.activityChecks), [searchCatalog, session.activityChecks]);
+  const search = useMemo(() => (filters: CurrentSearch, exclusions?: Exclusions) =>
+    searchWithActivityChecks(searchCatalog, filters, session.activityChecks, exclusions), [searchCatalog, session.activityChecks]);
   const incomplete = activityChecksIncomplete(filters.requiredActivities, session.activityChecks);
-  const results = useMemo(() => session.results ?? search(filters), [filters, search, session.results]);
+  const { results, exclusions } = useMemo(() => {
+    if (session.results && session.exclusions) return { results: session.results, exclusions: session.exclusions };
+    const exclusions: Exclusions = {};
+    const local = search(filters, exclusions);
+    return { results: session.results ?? local, exclusions };
+  }, [filters, search, session.results, session.exclusions]);
   const openTrip = opened?.filters === filters && results.find((trip) => trip.id === opened.tripId);
 
   const alternatives = (
@@ -268,7 +274,11 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
           }} />
         )}
       </section>
-      <FaqChat chat={chat} onClose={() => setComparisonOpen(false)}>
+      <FaqChat
+        chat={chat}
+        onClose={() => setComparisonOpen(false)}
+        inspector={<DeveloperPanel session={session} results={results} exclusions={exclusions} />}
+      >
         {!comparing && (
           <section aria-labelledby="inline-results-title">
             <div className="catalog-inline-heading">

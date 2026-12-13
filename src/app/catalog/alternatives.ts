@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { resolveDates, type Departure } from "./browse";
+import { resolveDates, type Departure, type Exclusions } from "./browse";
 import type { createTripSearch, CurrentSearch, TripResult } from "./current-search";
 
 type Candidate = {
@@ -19,8 +19,8 @@ export type Alternative = Candidate & (
 
 type TripSearch = ReturnType<typeof createTripSearch>;
 
-export function searchWithAlternatives(search: TripSearch, filters: CurrentSearch) {
-  const exactMatches = search(filters);
+export function searchWithAlternatives(search: TripSearch, filters: CurrentSearch, exclusions?: Exclusions) {
+  const exactMatches = search(filters, exclusions);
   const alternatives: Alternative[] = [];
   if (exactMatches.length) return { exactMatches, alternatives };
 

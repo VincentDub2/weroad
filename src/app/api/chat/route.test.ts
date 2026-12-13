@@ -164,6 +164,9 @@ for (const [label, args] of [
     t.mock.method(globalThis, "fetch", gateway.fetch);
     const events = await readEvents(await POST(searchRequest("Change my dates")));
     assert.equal(events.some((event) => event.type === "search_updated"), false);
+    if (label === "reversed dates" || label === "all omitted") {
+      assert.ok(events.some(event => event.type === "tool_result" && event.tool === "updateSearchFilters" && event.rejected));
+    }
     assert.ok(["interrupted", "done"].includes(events.at(-1)?.type ?? ""));
   });
 }
@@ -253,3 +256,42 @@ for (const afterUpdate of [false, true]) {
     assert.equal(events.at(-1)?.type, "interrupted");
   });
 }
+
+test("inspection reports the applied search and FAQ lookup without exposing private model data", async t => {
+  configureGateway(t, "private-fixture-key");
+  const gateway = simulatedGateway((_, call) => call === 1
+    ? [{ role: "assistant", reasoning_content: "private reasoning", tool_calls: [
+      tripCall("updateSearchFilters", { changes: february }),
+      faqCall("Are flights included?", null, 1),
+    ] }]
+    : [{ role: "assistant", content: "[FAQ 1] Flights are not included." }]);
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("Change to February. Are flights included?")));
+  const tools = events.filter(event => event.type === "tool_result");
+  const applied = tools.find(event => event.tool === "updateSearchFilters");
+  assert.equal(applied?.count, 1);
+  assert.deepEqual(applied?.fields, ["dates"]);
+  assert.ok(tools.some(event => event.tool === "searchFaqs" && event.count > 0));
+  assert.ok(tools.every(event => Number.isFinite(event.durationMs) && event.durationMs >= 0));
+  assert.doesNotMatch(JSON.stringify(tools), /private|Are flights included|messages|arguments/i);
+});
+
+test("zero-result exploration and application count only the exact search exclusions", async t => {
+  configureGateway(t, "fixture");
+  const gateway = simulatedGateway((_, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { budgetEur: 800 })] }];
+    if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 1)] }];
+    return [{ role: "assistant", content: "Bali would be €129 over your budget." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("Check €800, then set that cap.", { ...january, ...february })));
+  const tools = events.filter(event => event.type === "tool_result");
+  assert.deepEqual(new Set(tools.map(event => event.tool)), new Set(["searchTrips", "updateSearchFilters"]));
+  for (const event of tools) {
+    assert.equal(event.count, 0);
+    assert.deepEqual(event.fields, ["budget"]);
+    assert.equal(event.alternatives, 1);
+    assert.deepEqual(event.exclusions, { query: 490, closed: 5, dates: 4, budget: 1 });
+  }
+  assert.equal(events.filter(event => event.type === "search_updated").length, 1);
+});

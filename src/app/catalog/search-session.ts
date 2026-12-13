@@ -1,18 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import type { ChatEvent } from "@/lib/faq/chat-events";
+import { toolResultSchema, type ChatEvent } from "@/lib/faq/chat-events";
 import { currentSearchSchema } from "@/lib/faq/search-context";
 import { activityChecksSchema, activityKey, keepActivityChecks } from "./activity-checks";
+import type { Exclusions } from "./browse";
 import type { CurrentSearch, TripResult } from "./current-search";
 
 export const interruptedMessage = "The reply was interrupted. You can try asking again.";
 
 const storageKey = "weroad:search-session";
+const traceUrl = z.url({ protocol: /^https$/ }).refine(value => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password && !url.search && !url.hash;
+});
+
 const turnSchema = z.object({
   question: z.string(),
   answer: z.string(),
   sources: z.array(z.object({ type: z.literal("source"), title: z.string(), url: z.url({ protocol: /^https?$/ }) })),
   status: z.string().optional(),
+  tools: z.array(toolResultSchema).optional(),
+  durationMs: z.number().nonnegative().optional(),
+  traceUrl: traceUrl.optional(),
 });
 
 const savedSession = z.object({
@@ -24,7 +34,7 @@ const savedSession = z.object({
   streaming: z.boolean(),
 });
 
-type Session = z.infer<typeof savedSession> & { results?: TripResult[] };
+type Session = z.infer<typeof savedSession> & { results?: TripResult[]; exclusions?: Exclusions };
 
 export function freshSession(filters: CurrentSearch): Session {
   return { filters, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
@@ -33,17 +43,19 @@ export function freshSession(filters: CurrentSearch): Session {
 export function editSearch(snapshot: Session, changes: Partial<CurrentSearch>): Session {
   const filters = { ...snapshot.filters, ...changes };
   return {
-    ...snapshot, filters, activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks), results: undefined,
+    ...snapshot, filters, results: undefined, exclusions: undefined,
+    activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks),
   };
 }
 
 export function applySearchUpdate(snapshot: Session, event: Extract<ChatEvent, { type: "search_updated" }>): Session {
-  return { ...snapshot, filters: event.filters, results: event.results, activityChecks: event.activityChecks ?? [] };
+  return { ...snapshot, filters: event.filters, results: event.results, exclusions: event.exclusions, activityChecks: event.activityChecks ?? [] };
 }
 
 export function useSearchSession(initial: CurrentSearch) {
   const [session, setSession] = useState<Session>(() => freshSession(initial));
   const current = useRef(session);
+  const startedAt = useRef(0);
   const active = useRef<AbortController | null>(null);
 
   function save(next: Session) {
@@ -109,7 +121,7 @@ export function useSearchSession(initial: CurrentSearch) {
     active.current = null;
     const snapshot = current.current;
     const turns = [...snapshot.turns];
-    if (status) turns[turns.length - 1] = { ...turns[turns.length - 1], status };
+    turns[turns.length - 1] = { ...turns[turns.length - 1], status, durationMs: performance.now() - startedAt.current };
     save({ ...snapshot, turns, streaming: false });
   }
 
@@ -118,11 +130,12 @@ export function useSearchSession(initial: CurrentSearch) {
     const snapshot = current.current;
     const controller = new AbortController();
     active.current = controller;
+    startedAt.current = performance.now();
     save({
       ...snapshot,
       draft: "",
       streaming: true,
-      turns: [...snapshot.turns, { question, answer: "", sources: [] }],
+      turns: [...snapshot.turns, { question, answer: "", sources: [], tools: [] }],
     });
     const history = snapshot.turns.slice(-8).map(({ question, answer }) => ({ question, answer: answer.slice(0, 4000) }));
     return { controller, history, currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
@@ -133,17 +146,26 @@ export function useSearchSession(initial: CurrentSearch) {
     const snapshot = current.current;
     if (event.type === "search_updated") {
       save(applySearchUpdate(snapshot, event));
-    } else if (event.type === "text_delta" || event.type === "source") {
+    } else if (event.type === "done" || event.type === "interrupted") {
+      finish(controller, event.type === "interrupted" ? interruptedMessage : undefined);
+    } else {
       const turns = [...snapshot.turns];
       const last = turns.length - 1;
       const turn = turns[last];
-      if (event.type === "text_delta") turns[last] = { ...turn, answer: turn.answer + event.text };
-      else if (!turn.sources.some(({ url }) => url === event.url)) {
+      if (event.type === "tool_result") {
+        const tool = toolResultSchema.safeParse(event);
+        if (!tool.success) return;
+        turns[last] = { ...turn, tools: [...(turn.tools ?? []), tool.data] };
+      } else if (event.type === "trace") {
+        const link = traceUrl.safeParse(event.url);
+        if (!link.success) return;
+        turns[last] = { ...turn, traceUrl: link.data };
+      } else if (event.type === "text_delta") {
+        turns[last] = { ...turn, answer: turn.answer + event.text };
+      } else if (event.type === "source" && !turn.sources.some(({ url }) => url === event.url)) {
         turns[last] = { ...turn, sources: [...turn.sources, event] };
       }
       save({ ...snapshot, turns });
-    } else if (event.type === "done" || event.type === "interrupted") {
-      finish(controller, event.type === "interrupted" ? interruptedMessage : undefined);
     }
   }
 

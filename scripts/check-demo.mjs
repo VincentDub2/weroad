@@ -11,6 +11,8 @@ const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
 const { simulatedGateway } = load("../src/lib/faq/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
+const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
+const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];
 const thailand = "Which departure has room for all four of us?";
 const port = "3110";
 const url = "http://127.0.0.1:" + port;
@@ -18,7 +20,7 @@ const url = "http://127.0.0.1:" + port;
 function gateway() {
   const mock = simulatedGateway(({ messages }, call) => {
     const start = messages.findLastIndex(m => m.role === "user");
-    const step = bali.find(s => s.question === messages[start].content);
+    const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
     if (messages[start].content === thailand) {
@@ -137,6 +139,81 @@ async function journey(page, enabled) {
   assert.deepEqual(errors, []);
 }
 
+async function inspection(page) {
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name });
+  const panel = page.getByRole("region", { name: "Search inspection" });
+  const toggle = button("Developer panel");
+  const chat = page.getByRole("textbox", { name: "Your question" });
+  const budget = page.getByRole("spinbutton", { name: "Max budget (€)" });
+  await page.getByRole("searchbox").fill("Bali");
+  await budget.fill("1000");
+  await page.getByRole("combobox", { name: "Prefer" }).selectOption("nature");
+  await button("Refine your search in chat").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await chat.fill(mixed.question);
+  await button("Send question").click();
+  await expect(page.getByRole("log")).toContainText("International flights");
+  await chat.fill("Keep my draft");
+  await toggle.click();
+  await expect(chat).toHaveValue("Keep my draft");
+  await expect(panel).toContainText("searchFaqs");
+  await expect(panel).toContainText("updateSearchFilters");
+  await expect(panel).toContainText("Applied");
+  await expect(panel).toContainText("1 trip");
+  await expect(panel).toContainText("Nature");
+  await expect(panel).toContainText(/(?:ms|s) total/);
+  await expect(panel).not.toContainText(/local-fixture|Are flights included|Bearer/);
+  await budget.fill("800");
+  await expect(panel).toContainText("0 trips");
+  await expect(panel).toContainText("Over budget");
+  await chat.fill(explore.question);
+  await button("Send question").click();
+  await expect(page.getByRole("log")).toContainText("€129 extra");
+  await expect(panel).toContainText("Explored");
+  await expect(panel).toContainText("1 alternative");
+  await expect(panel).not.toContainText("updateSearchFilters");
+  await expect(budget).toHaveValue("800");
+  await expect(panel.getByRole("link")).toHaveCount(0);
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(panel).toContainText("Explored");
+  await panel.getByRole("combobox", { name: "Inspect turn" }).selectOption("0");
+  await expect(panel).toContainText("Applied");
+  await expect(panel).toContainText("searchFaqs");
+  await expect(budget).toHaveValue("800");
+
+  // A trace provider can attach a link before the stream ends. Never follow it here.
+  const link = "https://trace.example/project/demo/traces/123";
+  await page.route("**/api/chat", route => route.fulfill({
+    contentType: "application/x-ndjson",
+    body: [
+      { type: "tool_result", tool: "updateSearchFilters", fields: [], count: 0, durationMs: 1, reasoning: "private" },
+      { type: "trace", url: link },
+      { type: "trace", url: "https://user:password@trace.example/" },
+      { type: "trace", url: link + "?token=private" },
+      { type: "trace", url: "javascript:alert(1)" },
+      { type: "interrupted", reason: "provider" },
+    ].map(event => JSON.stringify(event)).join("\n") + "\n",
+  }), { times: 1 });
+  await chat.fill("Test trace");
+  await button("Send question").click();
+  await expect(panel.getByRole("link", { name: "Open trace" })).toHaveAttribute("href", link);
+  await expect(panel).toContainText("Interrupted");
+  await expect(panel).toContainText("Unchanged");
+  await expect(panel).not.toContainText(/private|password/);
+  await button("Reset").click();
+  await button("Refine your search in chat").click();
+  await toggle.click();
+  await page.getByRole("searchbox").fill("Bearer fake-credential");
+  await expect(panel).toContainText("Query hidden");
+  await expect(panel).not.toContainText(/Bearer|fake-credential/);
+  await expect(panel).not.toContainText("searchTrips");
+  await expect(panel.getByRole("link")).toHaveCount(0);
+}
+
 async function availability(page) {
   await page.goto(url);
   await page.getByRole("searchbox").fill("Thailand");
@@ -193,7 +270,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [journey, availability] : [journey]) {
+      for (const run of enabled ? [journey, availability, inspection] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);

@@ -14,7 +14,17 @@ npm install --prefix "$browser_dir" playwright@1.58.2
 NODE_PATH="$browser_dir/node_modules" node --import tsx scripts/check-demo.mjs
 ```
 
-Expect three passes at each width. The missing-key check confirms that the composer stays disabled while Bali still shows €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts) and test availability in Thailand.
+Expect four passes at each width. The missing-key check confirms that the composer stays disabled while Bali still shows €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand and inspect a mixed search and FAQ turn.
+
+## Inspect a search turn
+
+Open chat and expand **Developer panel** below the composer. The current search follows manual edits. Use **Inspect turn** to review earlier tool results without changing the filters or draft.
+
+1. Search for Bali with a €1,000 cap. Ask “Switch to February 2027. Are flights included?” Look for an applied date change and a read-only FAQ lookup.
+2. Set the budget to €800 manually. The current search shows zero trips. One February departure exceeds the budget. The panel counts each excluded departure once, under its first failed check.
+3. Ask “What would fit if I spent more?” An exploratory search leaves the cap intact. Expand **Excluded departures** under a tool to see the counts from that search.
+
+Tool timings measure execution on the server. Total time runs from submission to completion or interruption in the browser. The panel works without tracing. When a trace provider supplies an HTTPS link before the turn ends, **Open trace** appears for that turn. The browser check uses a fixture for this link.
 
 ## Results on 13 December 2026
 

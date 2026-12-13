@@ -1,5 +1,5 @@
 import { normalize } from "@/lib/bm25";
-import { browseTrips, type BrowseFilters, type BrowseTrip, type Mood } from "./browse";
+import { browseTrips, exclude, type Exclusions, type BrowseFilters, type BrowseTrip, type Mood } from "./browse";
 import { createTripIndex } from "./retrieval";
 
 export type CurrentSearch = BrowseFilters & {
@@ -11,22 +11,24 @@ export type CurrentSearch = BrowseFilters & {
 export function createTripSearch(trips: readonly BrowseTrip[]) {
   const retrieve = createTripIndex(trips);
 
-  return (filters: CurrentSearch) => {
+  return (filters: CurrentSearch, exclusions?: Exclusions) => {
     const query = normalize(filters.query?.trim() ?? "");
     const matches = query ? retrieve(query) : undefined;
     // A named destination is more specific than an incidental mention elsewhere.
     const destinations = query ? trips.filter(trip =>
       normalize(trip.destination) === query || normalize(trip.destinationLabel) === query
     ) : [];
-    const candidates = destinations.length ? destinations : trips;
+    const candidates = !matches ? trips : trips.filter(trip => {
+      if (matches.has(trip.id) && (!destinations.length || destinations.includes(trip))) return true;
+      return exclude(exclusions, "query", trip.scheduledDepartures.length);
+    });
 
-    return browseTrips(candidates, filters).flatMap(trip => {
+    return browseTrips(candidates, filters, exclusions).map(trip => {
       const match = matches?.get(trip.id);
-      if (matches && !match) return [];
       // Mood contributes at most one point alongside the best BM25 passage.
       const preference = filters.mood ? trip.moods[filters.mood] / 100 : 0;
       const score = (match?.score ?? 0) + preference;
-      return [{ ...trip, score, excerpts: match?.excerpts ?? [] }];
+      return { ...trip, score, excerpts: match?.excerpts ?? [] };
     }).sort((a, b) => b.score - a.score);
   };
 }
