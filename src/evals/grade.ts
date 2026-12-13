@@ -64,7 +64,7 @@ export function offerLabel(offer: Alternative) {
     : " -" + offer.earlierDays + "d +" + offer.laterDays + "d");
 }
 
-function normalized(filters: CurrentSearch) {
+export function normalized(filters: CurrentSearch): CurrentSearch {
   return JSON.parse(JSON.stringify({
     dateMode: "window", budgetScope: "person", feature: "cheapest", ...filters,
     query: filters.query?.trim().toLowerCase(),
