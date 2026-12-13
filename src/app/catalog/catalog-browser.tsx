@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { BrowsableTrip, BrowseTrip, Departure } from "./browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "./current-search";
 import { RankingControls, SearchControls } from "./search-controls";
+import { SearchAlternatives } from "./search-alternatives";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const euro = new Intl.NumberFormat("en-IE", {
@@ -219,10 +220,7 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
             ))}
           </div>
         ) : (
-          <div className="catalog-empty">
-            <h3>No trips match your search</h3>
-            <p>Try different dates, a wider budget or another search term.</p>
-          </div>
+          <SearchAlternatives key={JSON.stringify(filters)} filters={filters} search={search} update={update} />
         )}
       </section>
       {openTrip && <DeparturePicker trip={openTrip} close={() => setOpenTrip(undefined)} />}
