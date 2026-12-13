@@ -3,45 +3,19 @@ import { test } from "node:test";
 import { ChatOpenAI } from "@langchain/openai";
 import { streamFaqTurn } from "./agent";
 import type { ChatEvent } from "./chat-events";
+import { faqCall, simulatedGateway } from "./gateway.fixture";
 
-type ModelRequest = { messages: { role: string; content: string }[] };
-type Delta = Record<string, unknown>;
-
-function simulatedModel(reply: (request: ModelRequest, call: number) => Delta[]) {
-  let calls = 0;
+function simulatedModel(reply: Parameters<typeof simulatedGateway>[0]) {
+  const { fetch, calls } = simulatedGateway(reply);
   const model = new ChatOpenAI({
     model: "fixture",
     apiKey: "fixture",
     streaming: true,
     streamUsage: false,
     maxRetries: 0,
-    configuration: {
-      fetch: async (_input, init) => {
-        const deltas = reply(JSON.parse(String(init?.body)) as ModelRequest, ++calls);
-        const body = deltas.map((delta, index) => `data: ${JSON.stringify({
-          id: `fixture-${calls}`,
-          object: "chat.completion.chunk",
-          created: 0,
-          model: "fixture",
-          choices: [{ index: 0, delta, finish_reason: index === deltas.length - 1
-            ? (deltas.some((entry) => entry.tool_calls) ? "tool_calls" : "stop") : null }],
-        })}\n\n`).join("");
-        return new Response(`${body}data: [DONE]\n\n`, {
-          headers: { "content-type": "text/event-stream" },
-        });
-      },
-    },
+    configuration: { fetch },
   });
-  return { model, calls: () => calls };
-}
-
-function faqCall(query: string, destination: string | null = null, index = 0) {
-  return {
-    index,
-    id: `faq-${index}`,
-    type: "function",
-    function: { name: "searchFaqs", arguments: JSON.stringify({ query, destination }) },
-  };
+  return { model, calls };
 }
 
 async function run(question: string, options: Parameters<typeof streamFaqTurn>[1]) {
@@ -56,14 +30,15 @@ test("streams the answer in deltas and includes the source from the real FAQ too
     const toolResult = messages.find(({ role }) => role === "tool");
     assert.match(toolResult?.content ?? "", /return international flights are not included/i);
     return [
-      { role: "assistant", content: "Return international flights " },
-      { content: "are not included. [FA" },
-      { content: "Q 1]" },
+      { role: "assistant", content: "[FA" },
+      { content: "Q 1] Return international flights " },
+      { content: "are not included." },
     ];
   });
   const events = await run("Are flights included?", fixture);
   const chunks = events.filter((event) => event.type === "text_delta");
   assert.ok(chunks.length > 1);
+  assert.doesNotMatch(chunks.map(({ text }) => text).join(""), /\[FAQ/i);
   assert.match(chunks.map(({ text }) => text).join(""), /Return international flights are not included/);
   assert.deepEqual(events.find((event) => event.type === "source"), {
     type: "source",
@@ -73,16 +48,20 @@ test("streams the answer in deltas and includes the source from the real FAQ too
   assert.equal(events.at(-1)?.type, "done");
 });
 
+function assertGap(events: ChatEvent[]) {
+  const text = events.filter((event) => event.type === "text_delta").map(({ text }) => text).join("");
+  assert.match(text, /couldn.t|can.t|unable|no answer|not (supported|available|covered)/i);
+  assert.doesNotMatch(text, /is included|Albania/i);
+  assert.equal(events.some((event) => event.type === "source"), false);
+  assert.equal(events.at(-1)?.type, "done");
+}
+
 test("acknowledges an unsupported question even if the model invents an answer", async () => {
   const fixture = simulatedModel((_request, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("teleportation")] }]
     : [{ role: "assistant", content: "Yes, teleportation is included. [FAQ 1]" }]);
   const events = await run("Can I teleport to my trip?", fixture);
-  assert.deepEqual(events, [
-    { type: "tool_result", tool: "searchFaqs", count: 0 },
-    { type: "text_delta", text: "I couldn’t find an answer to that in the WeRoad FAQs." },
-    { type: "done" },
-  ]);
+  assertGap(events);
 });
 
 test("rejects a different destination even when the model asks for it", async () => {
@@ -93,9 +72,7 @@ test("rejects a different destination even when the model asks for it", async ()
     return [{ role: "assistant", content: "I couldn’t verify the currency used in Japan." }];
   });
   const events = await run("Which currency is used in Japan?", fixture);
-  assert.match(events.filter((event) => event.type === "text_delta").map(({ text }) => text).join(""), /couldn’t/i);
-  assert.equal(events.at(-1)?.type, "done");
-  assert.equal(events.some((event) => event.type === "source"), false);
+  assertGap(events);
 });
 
 test("stops after the model call limit without starting another action", async () => {
@@ -141,4 +118,38 @@ test("uses the retrieved exact-question article when the model omits its citatio
   const events = await run("Are flights included?", fixture);
   const sources = events.filter((event) => event.type === "source");
   assert.deepEqual(sources.map(({ title }) => title), ["Are flights included?"]);
+});
+
+test("does not stream an unsupported claim when only unrelated booking FAQs match", async () => {
+  const fixture = simulatedModel((_request, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Does my booking include a helicopter?")] }]
+    : [{ role: "assistant", content: "Yes, a helicopter is included. [FAQ 999]" }]);
+  const events = await run("Does my booking include a helicopter?", fixture);
+  assert.ok(events.some((event) => event.type === "tool_result" && event.count > 0));
+  assertGap(events);
+});
+
+test("links a verbatim FAQ answer to a paraphrased question without a citation marker", async () => {
+  const fixture = simulatedModel((_request, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
+    : [{ role: "assistant", content: "International flights are not included." }]);
+  const events = await run("Do flights come with the trip?", fixture);
+  assert.ok(events.some((event) => event.type === "source" && event.title === "Are flights included?"));
+  assert.ok(events.some((event) => event.type === "text_delta" && /international flights are not included/i.test(event.text)));
+});
+
+test("turns extra citations split across tokens into links without displaying raw markers", async () => {
+  const fixture = simulatedModel((_request, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
+    : [
+        { role: "assistant", content: "[FAQ 1] International flights are excluded. " },
+        { content: "You can share flight details with the group [F" },
+        { content: "AQ 6]." },
+      ]);
+  const events = await run("Are flights included?", fixture);
+  const answer = events.filter((event) => event.type === "text_delta").map(({ text }) => text).join("");
+  assert.doesNotMatch(answer, /\[FAQ/);
+  const sources = events.filter((event) => event.type === "source");
+  assert.ok(sources.some((source) => source.url.includes("10182243241362")));
+  assert.ok(sources.some((source) => source.url.includes("9841189586194")));
 });

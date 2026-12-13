@@ -16,10 +16,6 @@ type Turn = {
   status?: string;
 };
 
-function answerText(text: string) {
-  return text.replace(/\s*\[FAQ \d+\]/gi, "").replace(/\s*\[(?:F(?:A(?:Q(?: \d*)?)?)?)?$/i, "");
-}
-
 export function FaqChat({ className }: { className?: string }) {
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -168,7 +164,7 @@ export function FaqChat({ className }: { className?: string }) {
                 </p>
                 {answer && (
                   <p className="max-w-[95%] self-start rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-3 text-sm leading-6 wrap-break-word whitespace-pre-wrap text-slate-800">
-                    <span className="sr-only">WeRoad assistant. </span>{answerText(answer)}
+                    <span className="sr-only">WeRoad assistant. </span>{answer}
                   </p>
                 )}
                 {sources.map((source) => (
@@ -191,7 +187,7 @@ export function FaqChat({ className }: { className?: string }) {
             ))}
           </div>
           <div aria-live="polite" className="sr-only">
-            {!pending && turns.at(-1)?.answer && answerText(turns.at(-1)?.answer ?? "")}
+            {!pending && turns.at(-1)?.answer}
           </div>
           <form
             className="flex items-center gap-2 border-t border-slate-100 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"

@@ -1,5 +1,7 @@
 import sample from "../../../samples/faqs.json";
 
+export type Faq = (typeof sample.faqs)[number];
+
 const stopWords = new Set(
   "a an are at be can do does for how i in is it me my of on or our should the their there to trip travel we what when where which who will with would you your".split(" "),
 );

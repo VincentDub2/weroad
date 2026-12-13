@@ -2,9 +2,10 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { AIMessageChunk } from "@langchain/core/messages";
 import { createAgent, createMiddleware, tool } from "langchain";
 import { z } from "zod";
+import { faqAnswer } from "./answer";
 import type { ChatEvent } from "./chat-events";
 import { faqSystemPrompt } from "./prompt";
-import { mentionedDestinations, searchFaqs } from "./search";
+import { mentionedDestinations, searchFaqs, type Faq } from "./search";
 
 export const defaultLimits = { modelCalls: 10, toolCalls: 20, elapsedMs: 60_000 };
 
@@ -51,7 +52,7 @@ export async function streamFaqTurn(
   }
 
   const destinations = mentionedDestinations(question);
-  const articles = new Map<number, ReturnType<typeof searchFaqs>[number]>();
+  const articles = new Map<number, Faq>();
   const faqTool = tool(
     ({ query, destination }) => {
       const requestedDestination = destination?.trim().toLowerCase();
@@ -90,7 +91,7 @@ export async function streamFaqTurn(
     ],
   });
 
-  let answer = "";
+  const answer = faqAnswer(question, articles, emit);
   try {
     const stream = await agent.stream(
       { messages: [{ role: "user", content: question }] },
@@ -102,25 +103,12 @@ export async function streamFaqTurn(
     );
     for await (const [chunk] of stream) {
       requireTime();
-      if (AIMessageChunk.isInstance(chunk) && chunk.text && articles.size > 0) {
-        answer += chunk.text;
-        emit({ type: "text_delta", text: chunk.text });
+      if (AIMessageChunk.isInstance(chunk) && chunk.text && articles.size) {
+        answer.write(chunk.text);
       }
     }
     requireTime();
-    if (!answer.trim()) {
-      emit({ type: "text_delta", text: "I couldn’t find an answer to that in the WeRoad FAQs." });
-    }
-    const citedIds = new Set([...answer.matchAll(/\[FAQ (\d+)\]/gi)].map((match) => Number(match[1])));
-    const sources = [...articles.values()].filter(({ id }) => citedIds.has(id));
-    if (answer.trim() && sources.length === 0) {
-      const match = [...articles.values()].find(({ title }) =>
-        title.toLowerCase().replace(/\W/g, "") === question.toLowerCase().replace(/\W/g, ""),
-      );
-      if (match) sources.push(match);
-    }
-    for (const { title, url } of sources) emit({ type: "source", title, url });
-    emit({ type: "done" });
+    answer.finish();
   } catch (error) {
     if (signal?.aborted) return;
     if (interruption) {

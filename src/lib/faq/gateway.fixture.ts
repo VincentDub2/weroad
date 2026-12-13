@@ -1,0 +1,30 @@
+type ModelRequest = { messages: { role: string; content: string }[] };
+type Delta = Record<string, unknown>;
+
+export function simulatedGateway(reply: (request: ModelRequest, call: number) => Delta[]) {
+  let calls = 0;
+  const fetch: typeof globalThis.fetch = async (_input, init) => {
+    const deltas = reply(JSON.parse(String(init?.body)) as ModelRequest, ++calls);
+    const body = deltas.map((delta, index) => `data: ${JSON.stringify({
+      id: `fixture-${calls}`,
+      object: "chat.completion.chunk",
+      created: 0,
+      model: "fixture",
+      choices: [{ index: 0, delta, finish_reason: index === deltas.length - 1
+        ? (deltas.some((entry) => entry.tool_calls) ? "tool_calls" : "stop") : null }],
+    })}\n\n`).join("");
+    return new Response(`${body}data: [DONE]\n\n`, {
+      headers: { "content-type": "text/event-stream" },
+    });
+  };
+  return { fetch, calls: () => calls };
+}
+
+export function faqCall(query: string, destination: string | null = null, index = 0) {
+  return {
+    index,
+    id: `faq-${index}`,
+    type: "function",
+    function: { name: "searchFaqs", arguments: JSON.stringify({ query, destination }) },
+  };
+}
