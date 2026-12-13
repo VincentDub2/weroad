@@ -79,7 +79,7 @@ async function browser(t: TestContext, sessionId = crypto.randomUUID()) {
   const config = { configurable: { thread_id: id } };
   t.after(() => saver.deleteThread(id));
   return {
-    id, config, saver,
+    id, config, saver, request,
     send: (question: string, continuation = false, signal?: AbortSignal) => POST(request("POST", {
       question, continuation, currentSearch, history: [{ question: "spoofed", answer: "ignored" }],
     }, signal)),
@@ -229,4 +229,164 @@ test("an aborted stream holds its lease until a delayed native save completes", 
   }
   assert.equal((await a.clear()).status, 204);
   assert.equal(await a.saver.getTuple(a.config), undefined);
+});
+
+function lowThreshold(t: TestContext) {
+  const prior = process.env;
+  process.env = { ...prior, CHAT_SUMMARY_TOKENS: "250", CHAT_MAX_MODEL_CALLS: "1" };
+  t.after(() => { process.env = prior; });
+}
+
+const longReply = "[TRIP] Old wording. " + "Travel details. ".repeat(90);
+const privateSummary = "Internal context. Cooking classes preferred. Japan rejected. January card 15-9, €879.";
+
+test("native compression persists across requests and only the active search controls a follow-up", async t => {
+  lowThreshold(t);
+  const a = await browser(t);
+  const b = await browser(t);
+  const prompts: string[][] = [];
+  const summaries: string[] = [];
+  const gateway = simulatedGateway(({ messages }) => {
+    if (messages.length === 1) {
+      summaries.push(messages[0].content);
+      return [{ role: "assistant", content: privateSummary }];
+    }
+    prompts.push(messages.map(m => m.content));
+    const question = messages.at(-1)?.content;
+    return [{ role: "assistant", content: question === "Expand" ? longReply : "Still February." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  await (await a.send("Expand")).text();
+  assert.equal(summaries.length, 0);
+  const reply = await POST(a.request("POST", {
+    question: "Keep it?", continuation: true, summary: "untrusted",
+    currentSearch: { ...currentSearch, from: "2027-02-01", to: "2027-02-28" },
+  }));
+  const events = await reply.text();
+  assert.match(events, /Still February/);
+  assert.doesNotMatch(events, /Internal context|trips_shown|search_updated|interrupted/);
+  assert.equal(summaries.length, 1);
+  assert.match(summaries[0], /Old wording/);
+  assert.doesNotMatch(summaries[0], /Keep it/);
+  assert.match(prompts[1][0], /2027-02-01/);
+  assert.doesNotMatch(JSON.stringify(prompts[1]), /Old wording|untrusted/);
+  assert.equal(prompts[1].length, 3);
+  assert.ok(prompts[1][1].includes(privateSummary));
+  const saved = await a.saver.getTuple(a.config);
+  const messages = saved!.checkpoint.channel_values.messages as { text: string; additional_kwargs: Record<string, unknown> }[];
+  assert.equal(messages.length, 3);
+  assert.equal(messages[0].additional_kwargs.lc_source, "summarization");
+  assert.equal(messages[0].text, prompts[1][1]);
+  await (await a.send("Expand", true)).text();
+  assert.deepEqual(prompts[2].slice(1), [messages[0].text, "Keep it?", "Still February.", "Expand"]);
+  await (await a.send("Another question", true)).text();
+  assert.equal(summaries.length, 2);
+  assert.ok(summaries[1].includes(privateSummary));
+  assert.equal(prompts[3].filter(m => m.includes(privateSummary)).length, 1);
+  await (await b.send("Independent")).text();
+  assert.deepEqual(prompts[4].slice(1), ["Independent"]);
+  assert.equal((await a.clear()).status, 204);
+  assert.equal(await a.saver.getTuple(a.config), undefined);
+  assert.deepEqual(await Array.fromAsync(a.saver.list(a.config)), []);
+  assert.ok(await b.saver.getTuple(b.config));
+  assert.equal((await a.send("Lost", true)).status, 410);
+  const fresh = await browser(t);
+  await (await fresh.send("Fresh")).text();
+  assert.deepEqual(prompts[5].slice(1), ["Fresh"]);
+});
+
+test("a threshold reached during search retains the current tool pair and never replays the update", async t => {
+  lowThreshold(t);
+  process.env.CHAT_MAX_MODEL_CALLS = "2";
+  process.env.CHAT_SUMMARY_TOKENS = "100";
+  const a = await browser(t);
+  const inputs: { role: string; content: string; tool_calls?: { id: string }[]; tool_call_id?: string }[][] = [];
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [{
+      id: "update-once", index: 0, type: "function",
+      function: { name: "updateSearchFilters", arguments: JSON.stringify({ changes: { query: "Bali" } }) },
+    }] }];
+    return [{ role: "assistant", content: messages.length === 1 ? privateSummary : "Bali selected." }];
+  });
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.tools) inputs.push(body.messages);
+    return gateway.fetch(input, init);
+  });
+  const reply = await (await a.send("Change to Bali")).text();
+  assert.equal(gateway.calls(), 3);
+  assert.equal(inputs.length, 2);
+  assert.deepEqual(inputs[1].map(m => m.role), ["system", "user", "assistant", "tool"]);
+  assert.equal(inputs[1][2].tool_calls?.[0].id, inputs[1][3].tool_call_id);
+  assert.equal(reply.match(/search_updated/g)?.length, 1);
+  assert.match(reply, /Bali selected/);
+  assert.doesNotMatch(reply, /Internal context|trips_shown|interrupted/);
+});
+
+for (const failure of ["provider", "empty", "timeout", "cancel"] as const) {
+  test("a summary " + failure + " preserves earlier memory and allows recovery", { timeout: 10000 }, async t => {
+    lowThreshold(t);
+    const a = await browser(t);
+    const controller = new AbortController();
+    const gateway = simulatedGateway(({ messages }, call) => [{
+      role: "assistant", content: call === 1 ? longReply : messages.length === 1 ? privateSummary : "[TRIP] Recovered.",
+    }]);
+    let fail = true;
+    let attempts = 0;
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (fail && !JSON.parse(String(init?.body)).tools) {
+        attempts++;
+        if (failure === "provider") return Response.json({ error: { message: "private provider failure" } }, { status: 401 });
+        if (failure === "empty") return simulatedGateway(() => [{ role: "assistant", content: " " }]).fetch(input, init);
+        if (failure === "cancel") controller.abort();
+        await new Promise((_, reject) => {
+          if (init?.signal?.aborted) reject(init.signal.reason);
+          else init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }
+      return gateway.fetch(input, init);
+    });
+    await (await a.send("Remember")).text();
+    if (failure === "timeout") process.env.CHAT_MAX_ELAPSED_MS = "300";
+    const reply = await (await a.send("Question", true, controller.signal)).text();
+    assert.equal(attempts, 1);
+    assert.equal(gateway.calls(), 1);
+    if (failure === "cancel") assert.equal(reply, "");
+    else assert.match(reply, failure === "timeout" ? /elapsed/ : /interrupted/);
+    assert.doesNotMatch(reply, /text_delta|trips_shown|search_updated|private provider/);
+    const checkpoint = await a.saver.getTuple(a.config);
+    const history = JSON.stringify(checkpoint!.checkpoint.channel_values.messages);
+    assert.match(history, /Old wording/);
+    assert.doesNotMatch(history, /Error generating summary|private provider|summarization/);
+    fail = false;
+    process.env.CHAT_MAX_ELAPSED_MS = "60000";
+    assert.match(await (await a.send("Try again", true)).text(), /Recovered/);
+  });
+}
+
+test("failed compression after a search update cannot reapply the tool or leak its error", async t => {
+  lowThreshold(t);
+  process.env.CHAT_MAX_MODEL_CALLS = "2";
+  process.env.CHAT_SUMMARY_TOKENS = "100";
+  const a = await browser(t);
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [{
+      id: "change", index: 0, type: "function",
+      function: { name: "updateSearchFilters", arguments: JSON.stringify({ changes: { query: "Bali" } }) },
+    }] }];
+    return [{ role: "assistant", content: messages.length === 1 ? privateSummary : "[TRIP] Back to planning." }];
+  });
+  let fail = true;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (fail && !JSON.parse(String(init?.body)).tools) return new Response("sensitive provider detail", { status: 401 });
+    return gateway.fetch(input, init);
+  });
+  const reply = await (await a.send("Change to Bali")).text();
+  assert.equal(reply.match(/search_updated/g)?.length, 1);
+  assert.match(reply, /interrupted/);
+  assert.doesNotMatch(reply, /sensitive provider|text_delta|trips_shown/);
+  fail = false;
+  const next = await (await a.send("Continue", true)).text();
+  assert.match(next, /Back to planning/);
+  assert.doesNotMatch(next, /search_updated|tool_result|sensitive provider|trips_shown/);
 });

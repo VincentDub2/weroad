@@ -96,6 +96,7 @@ Keep filters and the full results list on the search page. In chat, the assistan
 
 - The application owns the current search and its activity checks. React and `sessionStorage` keep the same-tab display, including the draft, visible replies and original trip cards. **New chat** clears the conversation and its agent memory while preserving the current search. **Reset** also restores the initial search.
 - [Ticket 21](issues/21-checkpointed-conversations.md) replaces the eight-turn replay with a LangGraph thread. Send only the new question, the conversation identifier and current search context. The latest validated search and activity checks override earlier messages. Preserve ordered trip and departure references so the agent can resolve “the second one.”
+- [Ticket 22](issues/22-native-summarization.md) lets LangChain summarize older messages in that thread. The browser never manages the summary. Earlier cards remain visible until the traveler clears the conversation.
 - Keep one stream. Apply validated filters and catalog results immediately on `search_updated`. Only `trips_shown` attaches cards to the active reply. Hypothetical searches can produce cards without changing filters. A refinement can change filters without producing cards.
 - Preserve successful updates and any cards already received if a reply stops early. Explain the interruption. [Ticket 16](issues/16-conversational-trip-cards.md) revises the card display rule in [ADR 0001](../../docs/adr/0001-stream-search-updates.md) because the agent can run several searches before deciding what to recommend.
 
@@ -228,5 +229,6 @@ Build on the native execution limits and official Langfuse integration from tick
 | Order | Ticket | Blocked by | Priority |
 |---|---|---|---|
 | 1 | [21 Give each conversation an isolated thread and a New chat action](issues/21-checkpointed-conversations.md) | 16, 18, 19, 20 | High |
+| 2 | [22 Summarize long conversations in the native thread](issues/22-native-summarization.md) | 21 | High |
 
 Use the same agent with `MemorySaver` for database-free local development and `PostgresSaver` when PostgreSQL is configured. Require durable storage for hosted chat. Verify the same journey locally and across independent Vercel requests with Neon. Keep conventional search usable when chat is unavailable.

@@ -50,7 +50,7 @@ Priority: High
 
 ## Comments
 
-Use the [LangGraph memory guide](https://docs.langchain.com/oss/javascript/langgraph/add-memory), [Neon connection guidance](https://neon.com/docs/connect/connection-pooling) and [Vercel pooling guidance](https://vercel.com/kb/guide/connection-pooling-with-functions). Leave compression to ticket 22 so this ticket establishes a measurable baseline.
+Use the [LangGraph memory guide](https://docs.langchain.com/oss/javascript/langgraph/add-memory), [Neon connection guidance](https://neon.com/docs/connect/connection-pooling) and [Vercel pooling guidance](https://vercel.com/kb/guide/connection-pooling-with-functions). Leave compression to [ticket 22](22-native-summarization.md) so this ticket establishes a measurable baseline.
 
 ### Local verification on 13 December 2026
 

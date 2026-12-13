@@ -91,7 +91,8 @@ class TurnCallbacks extends CallbackHandler {
     this.pendingModel = Promise.withResolvers();
     this.cost = undefined;
     this.failure = undefined;
-    return super.handleChatModelStart(model, messages, run, parent, params, tags, metadata, "chat-model");
+    const name = metadata?.lc_source === "summarization" ? "chat-summary" : "chat-model";
+    return super.handleChatModelStart(model, messages, run, parent, params, tags, metadata, name);
   }
 
   override async handleLLMEnd(output: LLMResult, runId: string, parent?: string) {

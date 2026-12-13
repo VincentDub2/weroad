@@ -30,10 +30,11 @@ Chat sends questions, conversation history and search context to the configured 
 | `CHAT_MAX_MODEL_CALLS` | 10 logical generations per message |
 | `CHAT_MAX_TOOL_CALLS` | 20 per message |
 | `CHAT_MAX_ELAPSED_MS` | 60000 per message |
+| `CHAT_SUMMARY_TOKENS` | 6000 estimated history tokens, with one third retained |
 
 LangChain limits model generations and tool calls independently. The final permitted generation can request tools, and the model can answer after the last permitted tool. A tool batch that exceeds the remaining budget is rejected in full. Earlier changes and cards remain visible.
 
-`ChatOpenAI` can retry a failed request once while opening the stream. Ten logical generations can therefore make up to 20 HTTP attempts, all within the same turn deadline. The agent never replays partial replies or retries tool execution automatically.
+`ChatOpenAI` can retry a failed request once while opening the stream. Ten main generations can therefore make up to 20 HTTP attempts, plus any summary calls, all within the same turn deadline. The agent never replays partial replies or retries tool execution automatically.
 
 ### Conversation memory and New chat
 
@@ -49,7 +50,17 @@ MemorySaver lasts for the current server process. If the process restarts or the
 
 **New chat** cancels the reply, clears the draft, messages, cards, sources and turn details, and deletes the old thread. It preserves filters, results and activity evidence. **Reset** on the search page also resets the search. If cleanup fails, the new conversation is isolated immediately. Choose **Retry cleanup** to retry only the retired IDs. Closing a tab does not delete database records. Abandoned PostgreSQL threads remain until explicitly removed. Set a retention policy before using real traveler data.
 
-The browser keeps display snapshots in same-tab session storage. Each request sends the new question, a conversation UUID, a continuation flag and the current search with its activity checks. The server combines the UUID with a random HttpOnly browser cookie and the deployment environment. This isolates anonymous browsers. Anyone sharing the same browser session can use the same chat. The checkpoint holds model messages, including tool calls, results and displayed departure IDs. Each turn gets an updated system prompt. History is currently uncompressed. Detailed tracing is independent of checkpoint storage and has its own retention policy.
+The browser keeps display snapshots in same-tab session storage. Each request sends the new question, a conversation UUID, a continuation flag and the current search with its activity checks. The server combines the UUID with a random HttpOnly browser cookie and the deployment environment. This isolates anonymous browsers. Anyone sharing the same browser session can use the same chat. The checkpoint holds model messages, including tool calls, results and displayed departure IDs. Each turn gets an updated system prompt. Detailed tracing is independent of checkpoint storage and has its own retention policy.
+
+### Long conversations
+
+[LangChain’s summarization middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/built-in#summarization) estimates the size of the thread before each reply generation, including between tool calls. At **6,000 estimated history tokens**, it summarizes older exchanges and keeps about **2,000 recent tokens** together with their tool calls and results. The application adds the current search, verified activities and tool schemas separately. This threshold leaves short chats and ten brief turns alone while catching large itinerary results. It is an estimate, so tool pairs and large messages can exceed the target.
+
+The same gateway model makes a separate billable call without tools. Each summary shares the turn deadline and retry policy. It does not consume a main model or tool call in LangChain 1.6.11. The [guard around the native update](src/lib/faq/summarization.ts) stops the turn if summarization fails or returns empty text. The next request can retry with the previous history intact. The summary can omit details. Current filters and verified activities take priority, and historical prices and availability may have changed.
+
+LangGraph saves the summary with the recent messages in the same thread. The browser keeps the full visible conversation and original cards. Compression shortens the active model context. Older PostgreSQL checkpoints can still contain full exchanges until **New chat** or **Reset** deletes the thread. See the [measured comparison](docs/local-evaluations.md#conversation-memory) for latency and cost.
+
+To verify locally, run `npm test` and optionally `npm run test:postgres`. For a live test with synthetic data, temporarily set `CHAT_SUMMARY_TOKENS=420`, restart and request a Bali card with a preference. Change the dates manually and ask several follow-ups about the original departure. With detailed tracing enabled, a compressed turn shows **chat-summary** and **chat-model** under the same trace. Check the latter’s input for one summary and the updated search. Refresh to check the original cards, then choose **New chat**. Remove the override after testing.
 
 ### Optional PostgreSQL setup
 

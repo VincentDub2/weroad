@@ -9,7 +9,7 @@ export function faqAnswer(
   question: string,
   articles: ReadonlyMap<number, Faq>,
   emit: (event: ChatEvent) => void,
-  tripContext?: () => { faqRequested: boolean; tripRequested: boolean },
+  tripContext?: () => { faqRequested: boolean; tripRequested: boolean; hasTripHistory: boolean },
 ) {
   const sources = new Set<Faq>();
   let pending = "";
@@ -36,7 +36,7 @@ export function faqAnswer(
           emit({ type: "text_delta", text: "I couldn’t verify the FAQ answer. " });
           hasAnswer = true;
         } else if (!scope.faqRequested && (clarification || (
-          scope.tripRequested && !pending.trimStart().startsWith("[")
+          (scope.tripRequested || scope.hasTripHistory) && !!pending.trim() && !pending.trimStart().startsWith("[")
         ))) {
           tripReply = true;
           if (clarification) pending = pending.slice(clarification[0].length);

@@ -1,7 +1,7 @@
 import type { ActivityChecks } from "@/app/catalog/activity-checks";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, AIMessageChunk, RemoveMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, RemoveMessage, ToolMessage } from "@langchain/core/messages";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import {
   createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware, ToolCallLimitExceededError,
@@ -10,6 +10,7 @@ import { z } from "zod";
 import { faqAnswer } from "./answer";
 import { timeTool, type EmitChatEvent } from "./chat-events";
 import { faqSystemPrompt, tripSystemPrompt } from "./prompt";
+import { chatSummarization, defaultSummaryTokens } from "./summarization";
 import { tripTools } from "./trip-tools";
 import { mentionedDestinations, searchFaqs, type Faq } from "./search";
 
@@ -23,13 +24,17 @@ type TurnOptions = {
   currentSearch?: CurrentSearch;
   activityChecks?: ActivityChecks;
   thread?: ChatThread;
+  summaryTokens?: number;
   limits?: typeof defaultLimits;
   signal?: AbortSignal;
 };
 
 export async function streamFaqTurn(
   question: string,
-  { model, callbacks, currentSearch, activityChecks = [], thread, limits = defaultLimits, signal }: TurnOptions,
+  {
+    model, callbacks, currentSearch, activityChecks = [], thread,
+    summaryTokens = defaultSummaryTokens, limits = defaultLimits, signal,
+  }: TurnOptions,
   emit: EmitChatEvent,
 ) {
   const timeout = AbortSignal.timeout(limits.elapsedMs);
@@ -41,6 +46,7 @@ export async function streamFaqTurn(
   }
   let faqRequested = false;
   let tripRequested = false;
+  let hasTripHistory = false;
   const catalog = currentSearch && tripTools(currentSearch, emit, turnSignal, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
@@ -61,7 +67,7 @@ export async function streamFaqTurn(
     },
   );
 
-  const scope = catalog ? () => ({ faqRequested, tripRequested }) : undefined;
+  const scope = catalog ? () => ({ faqRequested, tripRequested, hasTripHistory }) : undefined;
   const agent = createAgent({
     checkpointer: thread?.saver,
     // Cancel models and tools, but let the graph drain its last checkpoint before releasing the thread.
@@ -79,6 +85,7 @@ export async function streamFaqTurn(
     middleware: [
       modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: "error" }),
       toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: "error" }),
+      chatSummarization(model, summaryTokens, turnSignal),
       createMiddleware({
         name: "TripToolRequests",
         beforeAgent({ messages }) {
@@ -101,6 +108,11 @@ export async function streamFaqTurn(
           if (text !== last.text) return { messages: [new AIMessage({ id: last.id, content: text })] };
         },
         async wrapModelCall(request, handler) {
+          // A recall answer can use a prior card or a native summary without making another trip call.
+          hasTripHistory = request.messages.some(message =>
+            message.additional_kwargs.lc_source === "summarization" ||
+            (ToolMessage.isInstance(message) && message.name === "showTrips"),
+          );
           const response = await handler(request);
           if (AIMessageChunk.isInstance(response)) {
             for (const call of response.tool_call_chunks ?? []) {
