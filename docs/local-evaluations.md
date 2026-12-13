@@ -27,6 +27,10 @@ Choose one ID from the offline report's unrun list or explicitly request `all`. 
 
 The report records the configured model, prompt hash, limits, elapsed milliseconds, model calls and token usage. Set both `EVAL_INPUT_USD_PER_MILLION` and `EVAL_OUTPUT_USD_PER_MILLION` to estimate USD from input and output tokens. Missing rates or incomplete usage leave the cost unknown. The estimate excludes any separate fees or discounts.
 
+## Compare typo correction with BM25
+
+Run `npm run --silent eval:typos` to compare nine first queries and their scripted retries with and without spelling correction. The [offline experiment](typo-experiment.md) separates candidate recall, supporting passages, known false positives and retrieval time.
+
 ## Compare search state strategies
 
 The [state experiment](state-experiment.md) replays five conversations with application-managed changes and reconstruction from history. Run `npm run --silent eval:state` for the offline comparison. The separate live command requires an explicit selection.
