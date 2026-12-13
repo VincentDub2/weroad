@@ -16,7 +16,7 @@ function departure(id: string, changes: Partial<Departure> = {}): Departure {
   };
 }
 
-function trip(id: number, tours: Departure[]): BrowseTrip {
+function trip(id: number, scheduledDepartures: Departure[]): BrowseTrip {
   return {
     id,
     title: "Test trip",
@@ -24,7 +24,7 @@ function trip(id: number, tours: Departure[]): BrowseTrip {
     url: "https://www.weroad.com/destinations/test",
     shortDescription: "A sample itinerary.",
     numberOfDays: 4,
-    tours,
+    scheduledDepartures,
   };
 }
 
@@ -83,6 +83,6 @@ test("moving the reference date removes a departure once it starts", () => {
 test("the full sample catalog can be browsed with the default date and one traveler", () => {
   assert.equal(referenceDate, "2026-10-16");
   assert.equal(trips.length, 50);
-  assert.equal(trips.reduce((total, { tours }) => total + tours.length, 0), 500);
+  assert.equal(trips.reduce((total, { scheduledDepartures }) => total + scheduledDepartures.length, 0), 500);
   assert.equal(browseTrips(trips, { referenceDate, partySize: 1 }).length, 50);
 });

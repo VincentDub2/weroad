@@ -10,7 +10,7 @@ export const trips: BrowseTrip[] = sample.travels.map((trip) => ({
   url: trip.url,
   shortDescription: trip.shortDescription ?? trip.description,
   numberOfDays: trip.numberOfDays,
-  tours: trip.tours.map((departure) => ({
+  scheduledDepartures: trip.tours.map((departure) => ({
     id: departure.id,
     startingDate: departure.startingDate,
     endingDate: departure.endingDate,

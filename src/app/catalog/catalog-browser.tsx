@@ -1,7 +1,11 @@
 "use client";
 
-import { ArrowUpRight, CalendarDays, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { browseTrips, type BrowsableTrip, type BrowseTrip, type Departure } from "./browse";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -115,12 +119,59 @@ function DeparturePicker({ trip, close }: { trip: BrowsableTrip; close: () => vo
   );
 }
 
+function ReferenceDatePicker({ value, onChange }: { value: string; onChange: (date: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const selected = parseISO(value);
+
+  return (
+    <div className="flex items-center gap-2">
+      <label id="reference-date-label" htmlFor="reference-date">Reference date</label>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            id="reference-date"
+            aria-labelledby="reference-date-label reference-date"
+            type="button"
+            variant="outline"
+            className="h-[38px] w-40 cursor-pointer justify-between max-[350px]:w-36"
+          >
+            <CalendarDays data-icon="inline-start" aria-hidden="true" />
+            {format(selected, "d MMM yyyy")}
+            <ChevronDown data-icon="inline-end" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          aria-label="Choose reference date"
+          align="end"
+          sideOffset={8}
+          collisionPadding={8}
+          className="catalog-calendar max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0"
+        >
+          <Calendar
+            mode="single"
+            required
+            autoFocus
+            weekStartsOn={1}
+            defaultMonth={selected}
+            selected={selected}
+            onSelect={(date) => {
+              onChange(format(date, "yyyy-MM-dd"));
+              setOpen(false);
+            }}
+            className="[--cell-size:2.5rem]"
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
 export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; initialDate: string }) {
   const [travelers, setTravelers] = useState("1");
   const [referenceDate, setReferenceDate] = useState(initialDate);
   const [openTrip, setOpenTrip] = useState<BrowsableTrip>();
   const partySize = Math.max(1, Math.floor(Number(travelers)));
-  const results = browseTrips(trips, { partySize, referenceDate: referenceDate || initialDate });
+  const results = browseTrips(trips, { partySize, referenceDate });
 
   return (
     <>
@@ -141,17 +192,7 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
               onBlur={() => setTravelers(String(partySize))}
             />
           </label>
-          <label>
-            Reference date
-            <input
-              type="date"
-              value={referenceDate}
-              onChange={(event) => setReferenceDate(event.currentTarget.value)}
-              onBlur={() => {
-                if (!referenceDate) setReferenceDate(initialDate);
-              }}
-            />
-          </label>
+          <ReferenceDatePicker value={referenceDate} onChange={setReferenceDate} />
         </div>
       </div>
       <section className="catalog-results" aria-labelledby="catalog-results-title">

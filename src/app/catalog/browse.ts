@@ -15,7 +15,7 @@ export type BrowseTrip = {
   url: string;
   shortDescription: string;
   numberOfDays: number;
-  tours: readonly Departure[];
+  scheduledDepartures: readonly Departure[];
 };
 
 const openSales = new Set([
@@ -29,8 +29,8 @@ export function browseTrips(
   trips: readonly BrowseTrip[],
   { partySize, referenceDate }: { partySize: number; referenceDate: string },
 ) {
-  return trips.flatMap(({ tours, ...trip }) => {
-    const departures = tours
+  return trips.flatMap(({ scheduledDepartures, ...trip }) => {
+    const departures = scheduledDepartures
       .filter(
         (departure) =>
           departure.startingDate > referenceDate &&
