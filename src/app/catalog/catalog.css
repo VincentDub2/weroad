@@ -1,13 +1,27 @@
-.catalog {
+.catalog,
+.catalog-calendar {
   --catalog-ink: #172334;
-  --catalog-muted: #526176;
   --catalog-red: #b91f38;
+  font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+}
+
+.catalog-calendar {
+  --primary: var(--catalog-red);
+  --popover-foreground: var(--catalog-ink);
+  --ring: var(--catalog-red);
+}
+
+.catalog-calendar button {
+  cursor: pointer;
+}
+
+.catalog {
+  --catalog-muted: #526176;
   --catalog-line: #dce1e7;
   --catalog-mist: #f3f5f8;
   min-height: 100dvh;
   background: #f8f9fb;
   color: var(--catalog-ink);
-  font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
 }
 
 .catalog-width {
@@ -128,6 +142,8 @@
 }
 
 .catalog-control-fields {
+  --background: var(--catalog-mist);
+  --border: var(--catalog-line);
   flex-wrap: wrap;
   gap: 10px 24px;
 }
@@ -465,7 +481,18 @@
   }
 }
 
-@media (max-width: 375px) {
+@media (max-width: 500px) {
+  .catalog-control-fields {
+    display: grid;
+    width: 100%;
+  }
+
+  .catalog-control-fields > * {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 440px) {
   .catalog-product {
     display: none;
   }

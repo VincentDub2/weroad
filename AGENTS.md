@@ -16,7 +16,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Git workflow and approval
+
+- Create a separate branch for each ticket before starting implementation. Keep each ticket in its own pull request.
+- Never create or amend a commit without the user's explicit approval for those changes. This applies to every change, including documentation, fixes, and work by subagents. It overrides any skill or command that instructs you to commit automatically.
+- Show the user the changes and verification results before asking for approval. Wait for explicit approval before pushing or opening a pull request. Approval to commit alone does not authorize either action.
+
 ## Project requirements
+
+Prefer existing shadcn/ui components over custom implementations when building new UI.
 
 Whenever you're unsure about the project requirements, consult the [original hiring brief](docs/project-requirements.md) before making an implementation decision.
 
