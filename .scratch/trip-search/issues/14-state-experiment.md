@@ -12,10 +12,16 @@ Target: Day 4
 
 ## Acceptance criteria
 
-- [ ] Keep reconstruction in the evaluation runner. Replay the same labeled turns in clean sessions under both strategies with the same model and budget.
-- [ ] Include manual budget removal followed by a month change. Compare forgotten constraints, resurrected filters, token usage and latency.
-- [ ] Report the results and limits of the comparison. Leave the V1 application on validated changes to the current search.
+- [x] Keep reconstruction in the evaluation runner. Replay the same labeled turns in clean sessions under both strategies with the same model and budget.
+- [x] Include manual budget removal followed by a month change. Compare forgotten constraints, resurrected filters, token usage and latency.
+- [x] Report the results and limits of the comparison. Leave the V1 application on validated changes to the current search.
 
 [Back to the V1 plan](../spec.md#implementation-tickets)
 
 ## Comments
+
+### Verification on 13 December 2026
+
+- [Experiment design, commands and measurements](../../../docs/state-experiment.md) cover five paired conversations. Offline runs passed 15 chat decisions and 13 manual edits per strategy, plus the shared partial evidence control.
+- The live run attempted 30 calls with no retries. The provider failed on 24. Only the two chat turns in `manual-clear` had valid results on both sides. Both preserved the budget removal. A retained January, while C correctly switched to February.
+- The comparison is inconclusive across the full set. V1 continues to validate proposed changes against the application-managed search.

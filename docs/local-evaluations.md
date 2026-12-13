@@ -16,7 +16,7 @@ The [scenarios](../src/evals/scenarios.ts) include nine BM25 probes and 31 searc
 
 ## Run a live trial
 
-Live runs send the sample questions, search context and retrieved data to the configured model and can incur charges. Set `AI_GATEWAY_API_KEY` in an untracked `.env.local`. The app's optional `AI_GATEWAY_MODEL`, `AI_GATEWAY_BASE_URL` and `CHAT_MAX_*` settings apply. Only the live command reads this file.
+Live runs send the sample questions, search context and retrieved data to the configured model and can incur charges. Set `AI_GATEWAY_API_KEY` in an untracked `.env.local`. The app's optional `AI_GATEWAY_MODEL`, `AI_GATEWAY_BASE_URL` and `CHAT_MAX_*` settings apply. Only live commands read this file.
 
 ```sh
 npm run eval:live -- budget-snorkeling
@@ -26,6 +26,10 @@ npm run --silent eval:live -- all --json > /tmp/weroad-live.json
 Choose one ID from the offline report's unrun list or explicitly request `all`. All 11 live conversations together contain 22 traveler messages. Default limits are 10 model calls, 20 tool calls and 60 seconds per message. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
 
 The report records the configured model, prompt hash, limits, elapsed milliseconds, model calls and token usage. Set both `EVAL_INPUT_USD_PER_MILLION` and `EVAL_OUTPUT_USD_PER_MILLION` to estimate USD from input and output tokens. Missing rates or incomplete usage leave the cost unknown. The estimate excludes any separate fees or discounts.
+
+## Compare search state strategies
+
+The [state experiment](state-experiment.md) replays five conversations with application-managed changes and reconstruction from history. Run `npm run --silent eval:state` for the offline comparison. The separate live command requires an explicit selection.
 
 ## Read the results
 
