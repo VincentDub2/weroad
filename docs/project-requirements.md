@@ -44,13 +44,4 @@ Using AI coding tools is encouraged. During the call we expect you to own the re
 
 ## Local development
 
-Use Node.js 24 and npm. From the project root, run
-
-```sh
-npm ci
-npm run dev
-```
-
-Open [localhost:3000](http://localhost:3000). The starter page uses Next.js App Router, TypeScript, Tailwind CSS and shadcn/ui. LangChain is installed without a model provider. No API key is required yet.
-
-Run `npm run lint` to check the code and `npm run build` to create a production build.
+Follow the [current run instructions](../README.md#run-locally) for setup, optional chat credentials and verification commands.
