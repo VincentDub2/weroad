@@ -1,5 +1,6 @@
 import { tool } from "langchain";
 import { z } from "zod";
+import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { browseTrips, resolveDates } from "@/app/catalog/browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
@@ -21,9 +22,12 @@ export function tripTools(initialSearch: CurrentSearch, emit: (event: ChatEvent)
     (changes) => {
       const proposed = applySearchChanges(current, changes);
       if (!proposed) return { error: "Use valid dates and a valid range." };
-      const results = search(proposed);
+      if (proposed.partySize < current.partySize) {
+        return { error: "Explore options with enough seats for the current party." };
+      }
+      const { exactMatches: results, alternatives } = searchWithAlternatives(search, proposed);
       emit({ type: "tool_result", tool: "searchTrips", count: results.length });
-      return { filters: proposed, results: summarize(results), count: results.length };
+      return { filters: proposed, results: summarize(results), count: results.length, alternatives };
     },
     {
       name: "searchTrips",
@@ -55,12 +59,12 @@ export function tripTools(initialSearch: CurrentSearch, emit: (event: ChatEvent)
       if (!filters || !Object.keys(changes).length) {
         return { error: "Provide at least one valid filter change. The current search is unchanged." };
       }
-      const results = search(filters);
+      const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters);
       requireTime();
       current = filters;
       emit({ type: "search_updated", filters, results });
       emit({ type: "tool_result", tool: "updateSearchFilters", count: results.length });
-      return { filters, results: summarize(results), count: results.length };
+      return { filters, results: summarize(results), count: results.length, alternatives };
     },
     {
       name: "updateSearchFilters",
