@@ -28,7 +28,8 @@ export function faqAnswer(
         const scope = tripContext?.();
         if (!scope) return;
         const unavailable = pending.match(/^\s*\[FAQ unavailable\]\s*/i);
-        const clarification = pending.match(/^\s*\[TRIP\]\s*/i);
+        const clarification = pending.match(/^\s*\[TRIP\]\s*/i)
+          ?? (scope.tripRequested && pending.match(/^\s*\[Trip card\]\s*/i));
         if (scope.tripRequested && scope.faqRequested && unavailable) {
           tripReply = true;
           pending = pending.slice(unavailable[0].length);

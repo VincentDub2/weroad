@@ -40,16 +40,6 @@ export const searchChangesSchema = z.strictObject({
   feature: preferences.feature.nullable(),
 }).partial();
 
-export const chatHistorySchema = z.array(z.object({
-  question: z.string().max(1000),
-  answer: z.string().max(4000),
-  cards: z.array(z.object({
-    tripId: z.int().positive(), departureId: z.string().max(80),
-  })).max(3).optional(),
-})).max(8);
-
-export type ChatHistory = z.infer<typeof chatHistorySchema>;
-
 export function applySearchChanges(current: CurrentSearch, changes: z.infer<typeof searchChangesSchema>) {
   const replacingRelativeDates = current.relativeDates &&
     (changes.from !== undefined || changes.to !== undefined);

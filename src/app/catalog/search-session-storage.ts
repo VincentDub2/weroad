@@ -1,4 +1,4 @@
-import { interruptedMessage, savedSession, type Session } from "./search-session";
+import { freshSession, interruptedMessage, savedSession, type Session } from "./search-session";
 
 const storageKey = "weroad:search-session";
 type SessionStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -7,7 +7,11 @@ export function loadSession(storage?: SessionStorage) {
   try {
     const raw = (storage ?? sessionStorage).getItem(storageKey);
     if (!raw) return;
-    const restored = savedSession.parse(JSON.parse(raw));
+    const data = JSON.parse(raw);
+    const restored = savedSession.parse(data);
+    if (data.version !== 2) {
+      return { ...freshSession(restored.filters), activityChecks: restored.activityChecks, open: restored.open };
+    }
     const last = restored.turns.at(-1);
     if (restored.streaming && last) last.status = interruptedMessage;
     restored.streaming = false;
@@ -27,11 +31,11 @@ export function createSessionStorage(storage?: SessionStorage) {
     pending = undefined;
   }
 
-  function save({ sessionId, filters, activityChecks, turns, draft, open, streaming }: Session) {
+  function save({ sessionId, pendingDeletion, filters, activityChecks, turns, draft, open, streaming }: Session) {
     cancel();
     try {
       (storage ?? sessionStorage).setItem(storageKey, JSON.stringify({
-        sessionId, filters, activityChecks, turns, draft, open, streaming,
+        version: 2, sessionId, pendingDeletion, filters, activityChecks, turns, draft, open, streaming,
       }));
     } catch {
       // The in-memory session still works if browser storage is full or unavailable.

@@ -23,6 +23,9 @@ function gateway() {
     const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
+    if (messages[start].content === "Slow reply") {
+      reply = tools.length ? "This answer should be discarded" : { name: "searchTrips", args: {} };
+    }
     if (messages[start].content === "Help me") reply = "[TRIP] Any activities you’re interested in?";
     if (messages[start].content === "maybe hiking") {
       if (!tools.length) reply = { name: "searchTrips", args: { query: "hiking" } };
@@ -55,7 +58,9 @@ function gateway() {
       let body = "";
       for await (const chunk of req) body += chunk;
       const response = await mock.fetch("", { body });
-      res.writeHead(200, { "content-type": "text/event-stream" }).end(await response.text());
+      const stream = await response.text();
+      if (stream.includes("should be discarded")) await new Promise(resolve => setTimeout(resolve, 1200));
+      res.writeHead(200, { "content-type": "text/event-stream" }).end(stream);
     } catch (error) {
       console.error(error.message);
       res.writeHead(500).end();
@@ -122,7 +127,9 @@ async function journey(page, enabled) {
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText("€879");
     await ask(1);
-    assert.deepEqual(posts[1].history[0].cards, [{ tripId: 15, departureId: "15-9" }]);
+    assert.equal(posts[1].sessionId, posts[0].sessionId);
+    assert.equal(posts[1].continuation, true);
+    assert.ok(!("history" in posts[1]));
     await expect(cards).toHaveCount(2);
     await expect(log).toContainText("€879");
     assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth));
@@ -175,6 +182,23 @@ async function journey(page, enabled) {
     await expect(cards.first()).toContainText("no longer available");
     await expect(cards.first().getByRole("button", { name: /View departures for/ })).toBeDisabled();
     await expect(cards.last().getByRole("button", { name: /View departures for/ })).toBeEnabled();
+    await chat.fill("Discard this draft");
+    await button("New chat").click();
+    await button("Cancel").click();
+    await expect(cards).toHaveCount(2);
+    await button("New chat").click();
+    const deleted = page.waitForResponse(r => r.request().method() === "DELETE");
+    await button("Start new chat").click();
+    assert.equal((await deleted).status(), 204);
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("");
+    await expect(cards).toHaveCount(0);
+    await page.reload();
+    await expect(chat).toBeEnabled();
+    await expect(log).toBeEmpty();
+    await button("Back to search").click();
+    await expect(query).toHaveValue("Bali");
+    await expect(page.getByRole("spinbutton", { name: "Travelers" })).toHaveValue("9");
   }
   assert.equal(posts.length, enabled ? 5 : 0);
   assert.deepEqual(errors, []);
@@ -201,6 +225,54 @@ async function discovery(page) {
   await button("Back to search").click();
   await expect(page.getByRole("searchbox")).toHaveValue("Nature");
   await expect(travelers).toHaveValue("2");
+}
+
+async function clearDuringReply(page) {
+  const posts = [];
+  const deletions = [];
+  let failOnce = true;
+  await page.route("**/api/chat", route => {
+    const req = route.request();
+    if (req.method() === "POST") posts.push(req.postDataJSON());
+    if (req.method() === "DELETE") {
+      deletions.push(req.postDataJSON().sessionId);
+      if (failOnce) {
+        failOnce = false;
+        return route.fulfill({ status: 503 });
+      }
+    }
+    return route.continue();
+  });
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const chat = page.getByRole("textbox", { name: "Your question" });
+  const log = page.getByRole("log");
+  await button("Refine your search in chat").click();
+  await chat.fill("Slow reply");
+  await button("Send question").click();
+  await expect(button("Stop reply")).toBeVisible();
+  await button("New chat").click();
+  await button("Start new chat").click();
+  await expect(button("Retry cleanup")).toBeVisible();
+  await expect(log).toBeEmpty();
+  await chat.fill("Help me");
+  await button("Send question").click();
+  await expect(log).toContainText("Any activities");
+  assert.notEqual(posts[0].sessionId, posts[1].sessionId);
+  assert.equal(posts[1].continuation, false);
+  const cleaned = page.waitForResponse(r => r.request().method() === "DELETE" && r.ok());
+  await button("Retry cleanup").click();
+  await cleaned;
+  assert.ok(deletions.every(id => id === posts[0].sessionId));
+  await page.reload();
+  await expect(log).toContainText("Any activities");
+  await expect(log).not.toContainText(/Slow reply|discarded/);
+  await expect(button("Retry cleanup")).toHaveCount(0);
+  await button("Back to search").click();
+  const reset = page.waitForResponse(r => r.request().method() === "DELETE" && r.ok());
+  await button("Reset").click();
+  await reset;
+  assert.equal(deletions.at(-1), posts[1].sessionId);
 }
 
 async function inspection(page) {
@@ -339,6 +411,7 @@ async function check(browser, baseURL, enabled) {
       AI_GATEWAY_API_KEY: enabled ? "local-fixture" : "",
       AI_GATEWAY_BASE_URL: baseURL,
       AI_GATEWAY_MODEL: "fixture",
+      CHAT_CHECKPOINTER: "memory",
       LANGFUSE_SECRET_KEY: "",
       CHAT_MAX_MODEL_CALLS: "", CHAT_MAX_TOOL_CALLS: "", CHAT_MAX_ELAPSED_MS: "",
     },
@@ -359,7 +432,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [journey, availability, discovery, inspection] : [journey]) {
+      for (const run of enabled ? [journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);

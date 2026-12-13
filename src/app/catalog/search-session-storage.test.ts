@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { freshSession, interruptedMessage } from "./search-session";
+import { freshSession, interruptedMessage, newChat } from "./search-session";
 import { createSessionStorage, loadSession } from "./search-session-storage";
 
 test("draft and text bursts coalesce, interruptions survive reload and reset cancels writes", t => {
@@ -36,4 +36,37 @@ test("draft and text bursts coalesce, interruptions survive reload and reset can
   writer.clear();
   t.mock.timers.tick(1000);
   assert.equal(loadSession(storage), undefined);
+});
+
+test("pre-checkpoint snapshots retain the search without replaying the old chat", () => {
+  const snapshot = {
+    ...freshSession({ query: "Bali", partySize: 2, referenceDate: "2026-10-16" }),
+    sessionId: crypto.randomUUID(), turns: [{ question: "Old", answer: "Old reply", sources: [] }],
+    open: true, draft: "old draft",
+  };
+  const migrated = loadSession({
+    getItem: () => JSON.stringify(snapshot), setItem() {}, removeItem() {},
+  });
+  assert.deepEqual(migrated, { ...freshSession(snapshot.filters), open: true });
+});
+
+test("New chat retains the search, activity evidence and results and discards queued text", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const filters = { partySize: 2, referenceDate: "2026-10-16", requiredActivities: ["hiking"] };
+  const activityChecks = [{ activity: "hiking", candidateIds: [1], reviews: [{ tripId: 1, evidence: null }] }];
+  const current = {
+    ...freshSession(filters), activityChecks, results: [], exclusions: {}, draft: "old draft",
+    sessionId: crypto.randomUUID(), turns: [{ question: "Old", answer: "Old reply", sources: [] }],
+    streaming: true,
+  };
+  let saved = "";
+  const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; }, removeItem() {} };
+  const writer = createSessionStorage(storage);
+  writer.schedule(current);
+  const next = newChat(current);
+  assert.equal(next.results, current.results);
+  assert.equal(next.exclusions, current.exclusions);
+  writer.save(next);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(loadSession(storage), { ...freshSession(filters), activityChecks, open: true });
 });

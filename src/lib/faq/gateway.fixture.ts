@@ -10,8 +10,9 @@ export function simulatedGateway(reply: (request: ModelRequest, call: number) =>
       content: string | { text?: string }[];
     }) => ({ role, content: Array.isArray(content) ? content.map((part) => part.text).join("") : content }));
     const deltas = reply({ messages }, ++calls);
+    const id = crypto.randomUUID();
     const body = deltas.map((delta, index) => `data: ${JSON.stringify({
-      id: `fixture-${calls}`,
+      id,
       object: "chat.completion.chunk",
       created: 0,
       model: "fixture",
@@ -28,7 +29,7 @@ export function simulatedGateway(reply: (request: ModelRequest, call: number) =>
 export function faqCall(query: string, destination: string | null = null, index = 0) {
   return {
     index,
-    id: `faq-${index}`,
+    id: crypto.randomUUID(),
     type: "function",
     function: { name: "searchFaqs", arguments: JSON.stringify({ query, destination }) },
   };

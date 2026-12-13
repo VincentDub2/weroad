@@ -5,7 +5,6 @@ import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/cat
 import { referenceDate, trips } from "@/app/catalog/sample-catalog";
 import type { ChatEvent } from "@/lib/faq/chat-events";
 import { simulatedGateway } from "@/lib/faq/gateway.fixture";
-import type { ChatHistory } from "@/lib/faq/search-context";
 import { POST } from "./route";
 
 const search = createTripSearch(trips);
@@ -21,7 +20,7 @@ const bali = {
 function tripCall(name: string, args: object, index = 0) {
   return {
     index,
-    id: `trip-${index}`,
+    id: crypto.randomUUID(),
     type: "function",
     function: { name, arguments: JSON.stringify(args) },
   };
@@ -35,7 +34,7 @@ type ToolResult = {
 };
 
 function toolResults(messages: { role: string; content: string }[]): ToolResult[] {
-  return messages.filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content));
+  return messages.slice(messages.findLastIndex(m => m.role === "user") + 1).filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content));
 }
 
 function gateway(t: TestContext, reply: Parameters<typeof simulatedGateway>[0]) {
@@ -45,10 +44,11 @@ function gateway(t: TestContext, reply: Parameters<typeof simulatedGateway>[0]) 
   t.mock.method(globalThis, "fetch", simulatedGateway(reply).fetch);
 }
 
-async function turn(question: string, currentSearch: CurrentSearch, history?: ChatHistory) {
+async function turn(question: string, currentSearch: CurrentSearch, sessionId?: string, continuation = false) {
   const response = await POST(new Request("http://localhost/api/chat", {
     method: "POST",
-    body: JSON.stringify({ question, currentSearch, history }),
+    headers: { cookie: "weroad_owner=" + "b".repeat(64) },
+    body: JSON.stringify({ question, currentSearch, sessionId, continuation }),
   }));
   assert.match(response.headers.get("content-type") ?? "", /application\/x-ndjson/);
   const events: ChatEvent[] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
@@ -98,18 +98,16 @@ test("a hypothetical Bali compromise and rejection preserve the €800 cap until
   });
 
   const question = "What would a February trip to Bali cost if I could spend a little more?";
-  const hypothetical = await turn(question, bali);
+  const id = crypto.randomUUID();
+  const hypothetical = await turn(question, bali, id);
   assert.match(hypothetical.answer, /€929.*€129/);
   assert.equal(hypothetical.update, undefined);
-  const offered = { question, answer: hypothetical.answer };
 
-  const rejected = await turn("No, keep my cap.", bali, [offered]);
+  const rejected = await turn("No, keep my cap.", bali, id, true);
   assert.match(rejected.answer, /€800/);
   assert.equal(rejected.update, undefined);
 
-  const accepted = await turn("Yes, raise the cap to that price.", bali, [
-    offered, { question: "No, keep my cap.", answer: rejected.answer },
-  ]);
+  const accepted = await turn("Yes, raise the cap to that price.", bali, id, true);
   assert.deepEqual(accepted.update?.filters, { ...bali, budgetEur: 929 });
   assert.deepEqual(accepted.update?.results.map(({ featuredDeparture }) => featuredDeparture.id), ["15-10"]);
   assert.match(accepted.answer, /€929/);

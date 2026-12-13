@@ -171,7 +171,9 @@ export function tripTools(
       signal.throwIfAborted();
       presented = true;
       emit({ type: "trips_shown", recommendations: { filters: set.filters, trips: selected } });
-      return report(selected.length, { shown: tripIds });
+      return report(selected.length, {
+        cards: selected.map(({ id, featuredDeparture }) => ({ tripId: id, departureId: featuredDeparture.id })),
+      });
     },
     {
       name: "showTrips",

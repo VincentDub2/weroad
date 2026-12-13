@@ -3,7 +3,7 @@ import type { ChatEvent } from "@/lib/faq/chat-events";
 import { activityKey } from "./activity-checks";
 import type { CurrentSearch } from "./current-search";
 import {
-  applySearchUpdate, applyTurnEvent, chatHistory, editSearch, freshSession, interruptedMessage, type Session,
+  applySearchUpdate, applyTurnEvent, newChat, editSearch, freshSession, interruptedMessage, type Session,
 } from "./search-session";
 import { createSessionStorage, loadSession } from "./search-session-storage";
 
@@ -62,12 +62,42 @@ export function useSearchSession(initial: CurrentSearch) {
     update({ requiredActivities: requiredActivities?.length ? requiredActivities : undefined });
   }
 
-  function reset() {
+  const [cleaning, setCleaning] = useState(false);
+
+  async function deleteRetired(ids = current.current.pendingDeletion ?? []) {
+    setCleaning(true);
+    try {
+      for (const sessionId of ids) {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const response = await fetch("/api/chat", {
+            method: "DELETE", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId }), keepalive: true,
+          });
+          if (response.ok) {
+            const snapshot = current.current;
+            save({ ...snapshot, pendingDeletion: snapshot.pendingDeletion?.filter(id => id !== sessionId) });
+            break;
+          }
+          if (response.status !== 409) break;
+          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    } catch {
+      // Keep retired IDs in the display snapshot so cleanup can be retried after a reload.
+    } finally {
+      setCleaning(false);
+    }
+  }
+
+  function clearConversation(fullReset: boolean) {
+    const snapshot = current.current;
     active.current?.abort();
     active.current = null;
-    current.current = freshSession(initial);
-    setSession(current.current);
-    storage.clear();
+    const pendingDeletion = [...(snapshot.pendingDeletion ?? [])];
+    if (snapshot.sessionId) pendingDeletion.push(snapshot.sessionId);
+    const next = fullReset ? freshSession(initial) : newChat(snapshot);
+    save({ ...next, pendingDeletion });
+    if (pendingDeletion.length) void deleteRetired(pendingDeletion);
   }
 
   function stop() {
@@ -100,8 +130,7 @@ export function useSearchSession(initial: CurrentSearch) {
       streaming: true,
       turns: [...snapshot.turns, { question, answer: "", sources: [], tools: [] }],
     });
-    const history = chatHistory(snapshot.turns);
-    return { controller, sessionId, history, currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
+    return { controller, sessionId, continuation: Boolean(snapshot.sessionId), currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
   }
 
   function receive(controller: AbortController, event: ChatEvent) {
@@ -121,7 +150,11 @@ export function useSearchSession(initial: CurrentSearch) {
   }
 
   return {
-    session, update, removeActivity, reset, start, stop, finish, receive,
+    session, update, removeActivity, start, stop, finish, receive,
+    reset: () => clearConversation(true),
+    newChat: () => clearConversation(false),
+    retryDeletion: () => deleteRetired(),
+    cleaning,
     setOpen: (open: boolean) => save({ ...current.current, open }),
     setDraft: (draft: string) => save({ ...current.current, draft }, true),
   };
