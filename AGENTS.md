@@ -22,6 +22,8 @@ Whenever you're unsure about the project requirements, consult the [original hir
 
 ## Agent skills
 
+Find project skills in [`.agents/skills/`](.agents/skills/) and their sources in [`skills-lock.json`](skills-lock.json). The [AI workflow log](ai-logs/README.md) records how we set up the skills and used them to plan trip search.
+
 ### Issue tracker
 
 Store specs and tickets in local Markdown under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
