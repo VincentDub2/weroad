@@ -114,6 +114,8 @@ async function chatLoading(page) {
   await expect(chat).toBeDisabled();
   await expect(page.getByRole("button", { name: "Send question" })).toBeDisabled();
   const initialY = await inputY();
+  const suggestions = page.getByRole("group", { name: "Suggested questions" }).getByRole("button");
+  await expect(suggestions.first()).toBeDisabled();
   await page.clock.runFor(149);
   await expect(skeletons).toHaveCount(0);
   await page.clock.runFor(1);
@@ -148,9 +150,65 @@ async function chatLoading(page) {
     await expect(skeletons.first()).toBeVisible();
     await check.fulfill({ status, json: { enabled: false, message: "Chat offline" } });
     await expect(page.getByRole("log")).toContainText(status === 200 ? "Chat offline" : "Reopen chat to try again");
+    await expect(suggestions).toHaveCount(0);
     await expect(skeletons).toHaveCount(0);
     await expect(chat).toBeDisabled();
   }
+}
+
+async function chatSuggestions(page) {
+  const posts = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/chat")) posts.push(request.postDataJSON().question);
+  });
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const open = button("Refine your search in chat");
+  const input = page.getByRole("textbox", { name: "Your question" });
+  const badges = page.getByRole("group", { name: "Your search" });
+  const suggestions = page.getByRole("group", { name: "Suggested questions" }).getByRole("button");
+  await open.click();
+  await expect(input).toBeEnabled();
+  await expect(suggestions).toHaveCount(3);
+  await expect(badges).toHaveCount(0);
+  await button("Back to search").click();
+
+  await page.getByRole("combobox", { name: "Prefer" }).selectOption("nature");
+  await page.getByRole("spinbutton", { name: "Travelers" }).fill("2");
+  await page.getByRole("spinbutton", { name: /Max budget/ }).fill("1000");
+  await open.click();
+  await expect(input).toBeEnabled();
+  await expect(badges).toContainText("Prefer nature");
+  await expect(badges).toContainText("2 travelers");
+  await expect(badges).toContainText("Up to €1,000 per person");
+  const questions = await suggestions.allTextContents();
+  assert.equal(new Set(questions).size, 3);
+  assert.match(questions.join(" "), /€1,000 per person/);
+  await suggestions.first().click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(questions[0]);
+  await input.pressSequentially(" Please.");
+  await expect(suggestions).toHaveText(questions);
+  await button("Back to search").click();
+  await page.getByRole("combobox", { name: "Budget applies to" }).selectOption("party");
+  await open.click();
+  await expect(input).toHaveValue(questions[0] + " Please.");
+  await expect(badges).toContainText("Up to €1,000 total");
+  await expect(suggestions.first()).toBeEnabled();
+  await suggestions.first().press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(await suggestions.first().textContent());
+  await input.fill("Help me");
+  assert.deepEqual(posts, []);
+  await input.press("Enter");
+  await expect(page.getByRole("log")).toContainText("Any activities");
+  assert.deepEqual(posts, ["Help me"]);
+  await expect(suggestions).toHaveCount(0);
+  await button("New chat").click();
+  await button("Start new chat").click();
+  await expect(suggestions).toHaveCount(3);
+  await expect(badges).toContainText("Up to €1,000 total");
+  assert.match((await suggestions.allTextContents()).join(" "), /€1,000 total/);
 }
 
 async function journey(page, enabled) {
@@ -540,7 +598,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [chatLoading, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
+      for (const run of enabled ? [chatLoading, chatSuggestions, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);

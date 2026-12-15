@@ -1,14 +1,52 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
 import { AlertDialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { SearchSession } from "@/app/catalog/use-search-session";
 import { interruptedMessage } from "@/app/catalog/search-session";
+import type { CurrentSearch } from "@/app/catalog/current-search";
+import { searchBadges, suggestedQuestions } from "./chat-suggestions";
+
+function SearchBadges({ filters }: { filters: CurrentSearch }) {
+  const badges = searchBadges(filters);
+  if (!badges.length) return null;
+  return (
+    <div role="group" aria-label="Your search"
+      className="mx-auto flex max-h-24 w-full max-w-3xl shrink-0 flex-wrap items-center justify-center gap-1.5 overflow-y-auto px-4 py-2">
+      {badges.map(label => (
+        <Badge key={label} variant="secondary" className="h-auto max-w-full px-3 py-1">
+          <span className="truncate" title={label}>{label}</span>
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+function ChatSuggestions({ filters, disabled, onSelect }: {
+  filters: CurrentSearch;
+  disabled: boolean;
+  onSelect: (question: string) => void;
+}) {
+  const [questions] = useState(() => suggestedQuestions(filters));
+  return (
+    <div role="group" aria-label="Suggested questions" className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4">
+      {questions.map(question => (
+        <Button key={question} type="button" variant="outline" disabled={disabled}
+          className="h-auto min-h-11 cursor-pointer justify-between rounded-2xl px-4 py-3 text-left whitespace-normal"
+          onClick={() => onSelect(question)}>
+          {question}
+          <ArrowDownLeft aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 function WelcomeSkeleton() {
   const [visible, setVisible] = useState(false);
@@ -32,7 +70,7 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
   renderRecommendations: (cards: Recommendations) => ReactNode;
   inspector: ReactNode;
 }) {
-  const { session: { turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
+  const { session: { filters, turns, draft, open, streaming: pending }, setOpen, setDraft, start, stop, finish, receive } = chat;
   const [availability, setAvailability] = useState<boolean | "error" | null>(null);
   const composer = useRef<HTMLInputElement>(null);
   const [unavailable, setUnavailable] = useState(missingKeyMessage);
@@ -181,6 +219,7 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
             </AlertDialog.Root>
           </header>
           {cleanup}
+          {!!turns.length && <SearchBadges filters={filters} />}
           {availability === null && <p role="status" className="sr-only">Checking chat availability…</p>}
 
           <div
@@ -241,12 +280,19 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
             {!pending && turns.at(-1)?.answer}
           </div>
           {showWelcome && (
-            <div className="relative mb-6">
-              <div className={cn("px-5 text-center", availability === null && "invisible")}>
-                <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">What’s on your travel wish list?</h2>
-                <p className="mt-2 text-slate-600">Tell me what you’d love to do, or ask about a trip.</p>
+            <div className="mb-5 flex min-h-0 flex-col gap-2 overflow-y-auto py-1 sm:gap-3">
+              <div className="relative">
+                <div className={cn("px-5 text-center", availability === null && "invisible")}>
+                  <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">What’s on your travel wish list?</h2>
+                  <p className="mt-2 text-slate-600">Choose a question to edit or write your own.</p>
+                </div>
+                {availability === null && <WelcomeSkeleton />}
               </div>
-              {availability === null && <WelcomeSkeleton />}
+              <SearchBadges filters={filters} />
+              <ChatSuggestions filters={filters} disabled={availability !== true} onSelect={question => {
+                setDraft(question);
+                composer.current?.focus();
+              }} />
             </div>
           )}
           <form
