@@ -2,7 +2,8 @@
 
 import { ArrowDownLeft, ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
 import { AlertDialog } from "radix-ui";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
+import Markdown from "react-markdown";
 import { answerParts, maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,17 @@ import type { SearchSession } from "@/app/catalog/use-search-session";
 import { interruptedMessage } from "@/app/catalog/search-session";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import { searchBadges, suggestedQuestions } from "./chat-suggestions";
+
+// Only the app's validated cards and FAQ sources can supply links or images.
+const replyElements = ["p", "br", "strong", "em", "ol", "ul", "li", "h1", "h2", "h3", "h4", "h5", "h6"];
+
+const ReplyText = memo(function ReplyText({ text, plain = false }: { text: string; plain?: boolean }) {
+  return (
+    <Markdown skipHtml allowedElements={plain ? [] : replyElements} unwrapDisallowed>
+      {text}
+    </Markdown>
+  );
+});
 
 function SearchBadges({ filters }: { filters: CurrentSearch }) {
   const badges = searchBadges(filters);
@@ -141,6 +153,7 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
   }
 
   const showWelcome = !turns.length && (availability === null || availability === true);
+  const latest = turns.at(-1);
   const cleanup = !chat.cleaning && !!chat.session.pendingDeletion?.length && (
     <div role="alert" className="mx-auto flex items-center gap-2 px-4 text-sm text-rose-800">
       Previous chat memory could not be deleted.
@@ -233,7 +246,7 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
             <div
               aria-label="Conversation"
               role="log"
-              aria-live={pending ? "off" : "polite"}
+              aria-live="off"
               className="mx-auto max-w-3xl space-y-9 px-4 py-6 sm:px-6 sm:py-10"
             >
               {availability === false && (
@@ -250,12 +263,13 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
                   <p className="max-w-[85%] self-end rounded-3xl bg-[#f3f5f8] px-5 py-3 leading-6 wrap-anywhere">
                     <span className="sr-only">You asked. </span>{question}
                   </p>
-                  {Array.from(answerParts(answer, recommendations), ({ text, card }, i) => (
+                  {(answer || recommendations) && <span className="sr-only">WeRoad assistant. </span>}
+                  {Array.from(answerParts(answer, recommendations), ({ text, card }) => (
                     <Fragment key={card?.id ?? "tail"}>
                       {text.trim() && (
-                        <p className="max-w-prose self-start leading-7 wrap-anywhere whitespace-pre-wrap">
-                          {i === 0 && <span className="sr-only">WeRoad assistant. </span>}{text.trim()}
-                        </p>
+                        <div className="chat-reply w-full max-w-prose leading-7 wrap-anywhere">
+                          <ReplyText text={text.trim()} />
+                        </div>
                       )}
                       {card && recommendations && renderRecommendations({ filters: recommendations.filters, trips: [card] })}
                     </Fragment>
@@ -280,8 +294,10 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
               ))}
             </div>
           </div>
-          <div aria-live="polite" className="sr-only">
-            {!pending && turns.at(-1)?.answer}
+          <div aria-live="polite" aria-atomic="true" className="sr-only">
+            {!pending && latest?.answer && Array.from(answerParts(latest.answer, latest.recommendations), ({ text }, i) => (
+              <Fragment key={i}><ReplyText text={text.trim()} plain />{" "}</Fragment>
+            ))}
           </div>
           {showWelcome && (
             <div className="mb-5 flex min-h-0 flex-col gap-2 overflow-y-auto py-1 sm:gap-3">

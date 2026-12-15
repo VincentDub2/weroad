@@ -344,6 +344,81 @@ async function journey(page, enabled) {
   assert.deepEqual(errors, []);
 }
 
+async function markdown(page) {
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name });
+  const input = page.getByRole("textbox", { name: "Your question" });
+  const log = page.getByRole("log");
+  const announcement = page.locator('[aria-live="polite"][aria-atomic="true"]');
+  await button("Refine your search in chat").click();
+  await expect(input).toBeEnabled();
+
+  // Hold the stream between chunks so we can inspect a reply before it finishes.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== "/api/chat" || options?.method !== "POST") return fetch(url, options);
+      return Promise.resolve(new Response(new ReadableStream({
+        start(controller) {
+          window.emitChat = event => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+            if (event.type === "done") controller.close();
+          };
+          options.signal.addEventListener("abort", () => controller.close());
+        },
+      })));
+    };
+  });
+  const emit = event => page.evaluate(event => window.emitChat(event), event);
+  const write = text => emit({ type: "text_delta", text });
+  const before = "### Bali in January\n\n- **€879** per person\n- *Eight days* in Bali\n\n";
+  const source = { type: "source", title: "Flight policy", url: "https://example.com/flights" };
+  const { trips, referenceDate } = load("../src/app/catalog/sample-catalog.ts");
+  const featuredDeparture = trips.find(t => t.id === 15).scheduledDepartures.find(d => d.id === "15-9");
+  await input.fill("Show **Bali**");
+  await button("Send question").click();
+  const split = before.indexOf("**") + 1;
+  await write(before.slice(0, split));
+  await expect(log.getByRole("heading", { name: "Bali in January" })).toBeVisible();
+  await write(before.slice(split));
+  await expect(log.locator("strong")).toHaveText("€879");
+  await expect(announcement).toBeEmpty();
+  await expect(button("Stop reply")).toBeVisible();
+  await emit({ type: "trips_shown", recommendations: {
+    filters: { referenceDate, partySize: 1 }, trips: [{ id: 15, offset: before.length, featuredDeparture }],
+  } });
+  await write("Next steps\n\n1. Review the dates.\n2. Check [flights](https://example.com/untrusted).");
+  await emit(source);
+  await emit({ type: "done" });
+
+  async function checkReply() {
+    await expect(log).toContainText("Show **Bali**");
+    await expect(log.locator("ul > li")).toHaveText(["€879 per person", "Eight days in Bali"]);
+    await expect(log.locator("ul em")).toHaveText("Eight days");
+    await expect(log.locator("ol > li")).toHaveText(["Review the dates.", "Check flights."]);
+    await expect(log.locator("ol")).toHaveCSS("list-style-type", "decimal");
+    await expect(log.locator("ul")).toHaveCSS("list-style-type", "disc");
+    await expect(log).toContainText(/Eight days in Bali[\s\S]*Bali 360[\s\S]*Next steps/);
+    await expect(log.getByRole("link")).toHaveAttribute("href", source.url);
+  }
+  await checkReply();
+  await expect(announcement).toHaveText("Bali in January €879 per person Eight days in Bali Next steps Review the dates. Check flights.");
+  await input.fill("More details");
+  await button("Send question").click();
+  await write("**Update** for [Bali](javascript:alert(1)) ![image](/untrusted.png) <img src='/untrusted.png'>\n\n" + "x".repeat(200));
+  await expect(log.locator("strong").last()).toHaveText("Update");
+  await button("Stop reply").click();
+  await expect(log).toContainText("The reply was interrupted");
+  await expect(log.locator("img")).toHaveCount(0);
+  await expect(log.getByRole("link")).toHaveCount(1);
+  assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(button("Back to search")).toBeInViewport({ ratio: 1 });
+  await page.reload();
+  await checkReply();
+  await expect(log.locator("strong").last()).toHaveText("Update");
+}
+
 async function discovery(page) {
   await page.goto(url);
   const button = name => page.getByRole("button", { name });
@@ -604,7 +679,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [chatLoading, chatSuggestions, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
+      for (const run of enabled ? [markdown, chatLoading, chatSuggestions, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);
