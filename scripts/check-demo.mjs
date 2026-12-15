@@ -86,7 +86,75 @@ async function departures(page, region, ids) {
   await dialog.getByRole("button", { name: "Close departures" }).click();
 }
 
+async function openWithPendingCheck(page) {
+  const check = Promise.withResolvers();
+  await page.route("**/api/chat", route => check.resolve(route), { times: 1 });
+  await Promise.all([
+    page.waitForRequest(request => request.method() === "GET" && request.url().endsWith("/api/chat")),
+    page.getByRole("button", { name: "Refine your search in chat" }).click(),
+  ]);
+  return check.promise;
+}
+
+async function chatLoading(page) {
+  await page.clock.install({ time: new Date("2026-10-16T12:00:00Z") });
+  await page.goto(url);
+  const query = page.getByRole("searchbox");
+  await query.fill("Bali");
+  await page.clock.pauseAt(new Date("2026-10-16T12:01:00Z"));
+  const back = page.getByRole("button", { name: "Back to search" });
+  const chat = page.getByRole("textbox", { name: "Your question" });
+  const welcome = page.getByRole("heading", { name: /travel wish list/ });
+  const skeletons = page.locator('[data-slot="skeleton"]');
+  const inputY = async () => (await chat.boundingBox()).y;
+
+  const slow = await openWithPendingCheck(page);
+  await expect(back).toBeInViewport();
+  await expect(page.getByRole("status").filter({ hasText: "Checking chat availability" })).toHaveCount(1);
+  await expect(chat).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send question" })).toBeDisabled();
+  const initialY = await inputY();
+  await page.clock.runFor(149);
+  await expect(skeletons).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(skeletons).toHaveCount(2);
+  await expect(skeletons.first()).toBeVisible();
+  await expect(skeletons.last()).toBeVisible();
+  assert.equal(await inputY(), initialY);
+  await slow.fulfill({ json: { enabled: true } });
+  await expect(welcome).toBeVisible();
+  await expect(chat).toBeEnabled();
+  await expect(skeletons).toHaveCount(0);
+  assert.equal(await inputY(), initialY);
+
+  await back.click();
+  const interrupted = await openWithPendingCheck(page);
+  await page.clock.runFor(100);
+  await back.click();
+  await interrupted.abort();
+  await expect(query).toHaveValue("Bali");
+  const fast = await openWithPendingCheck(page);
+  await page.clock.runFor(100);
+  await expect(skeletons).toHaveCount(0);
+  await fast.fulfill({ json: { enabled: true } });
+  await expect(welcome).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(skeletons).toHaveCount(0);
+
+  for (const status of [200, 503]) {
+    await back.click();
+    const check = await openWithPendingCheck(page);
+    await page.clock.runFor(150);
+    await expect(skeletons.first()).toBeVisible();
+    await check.fulfill({ status, json: { enabled: false, message: "Chat offline" } });
+    await expect(page.getByRole("log")).toContainText(status === 200 ? "Chat offline" : "Reopen chat to try again");
+    await expect(skeletons).toHaveCount(0);
+    await expect(chat).toBeDisabled();
+  }
+}
+
 async function journey(page, enabled) {
+  await page.clock.install();
   const errors = [];
   const posts = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -159,8 +227,14 @@ async function journey(page, enabled) {
     await expect(offer).toContainText("€129 over your budget per person");
     await expect(offer).toContainText("3 Feb 2027 – 10 Feb 2027");
     await expect(offer).toContainText("€929 per person");
-    await button("Refine your search in chat").click();
+    const reopened = await openWithPendingCheck(page);
+    await page.clock.fastForward(200);
     await expect(chat).toHaveValue("Keep my draft");
+    await expect(chat).toBeDisabled();
+    await expect(cards).toHaveCount(2);
+    await expect(log).toContainText(bali[1].question);
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await reopened.continue();
     await chat.fill("A draft before refresh");
     await page.reload();
     await expect(chat).toHaveValue("A draft before refresh");
@@ -466,7 +540,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
+      for (const run of enabled ? [chatLoading, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);
