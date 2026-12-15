@@ -1,7 +1,29 @@
 import { z } from "zod";
-import { activityNamesSchema } from "@/app/catalog/activity-checks";
+import { activityChecksIncomplete, activityNamesSchema, type ActivityChecks } from "@/app/catalog/activity-checks";
 import { resolveDates } from "@/app/catalog/browse";
 import type { CurrentSearch } from "@/app/catalog/current-search";
+
+// Expose effective defaults and cleared filters only in the model's view.
+export function modelSearchContext(filters: CurrentSearch, checks: ActivityChecks, exactMatchCount: number) {
+  const { from, to } = resolveDates(filters);
+  return {
+    referenceDate: filters.referenceDate,
+    query: filters.query?.trim() || null,
+    from: from ?? null,
+    to: to ?? null,
+    relativeDates: filters.relativeDates ?? null,
+    dateMode: filters.dateMode ?? "window",
+    partySize: filters.partySize,
+    budgetEur: filters.budgetEur ?? null,
+    budgetScope: filters.budgetScope ?? "person",
+    mood: filters.mood ?? null,
+    feature: filters.feature ?? "cheapest",
+    requiredActivities: filters.requiredActivities ?? [],
+    exactMatchCount,
+    activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
+    activityChecks: checks,
+  };
+}
 
 const date = z.iso.date();
 const query = z.string().max(1000);

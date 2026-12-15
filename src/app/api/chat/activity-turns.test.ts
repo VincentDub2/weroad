@@ -206,9 +206,13 @@ test("preserves confirmed matches and incomplete coverage across interruption an
       assert.doesNotMatch(messages[0].content, /Balinese Cooking Class/);
       return toolMessages(call("updateSearchFilters", { addActivities: [{ activity: cooking }] }));
     }
+    const context = JSON.parse(messages[0].content.split("\n").at(-1)!);
+    assert.equal(context.exactMatchCount, 0);
+    assert.equal(context.activityChecksIncomplete, true);
     return [{ role: "assistant", content: "I haven't verified an exact match yet." }];
   });
   assert.deepEqual(updated(fresh.events).results, []);
+  assert.equal(fresh.events.at(-1)?.type, "done");
 });
 
 test("rejects fabricated evidence references and never applies accompanying filter edits", async t => {
@@ -302,7 +306,9 @@ test("findActivityEvidence returns references across the catalog without changin
 
 test("a passage ref adds a requirement and stores only verified catalog text", async t => {
   setup(t);
+  const prompts: string[] = [];
   const { events } = await turn("I need a cooking class", initial, [], ({ messages }, n) => {
+    prompts.push(messages[0].content);
     if (n === 1) return toolMessages(retrieve(cooking));
     if (n === 2) {
       const { ref } = JSON.parse(messages.at(-1)!.content).candidates[0].excerpts[0];
@@ -311,6 +317,12 @@ test("a passage ref adds a requirement and stores only verified catalog text", a
     return [{ role: "assistant", content: "Thailand has a class." }];
   });
   const result = updated(events);
+  assert.equal(prompts[0], prompts[1]);
+  const context = JSON.parse(prompts[2].split("\n").at(-1)!);
+  assert.equal(context.query, null);
+  assert.equal(context.exactMatchCount, 1);
+  assert.equal(context.activityChecksIncomplete, true);
+  assert.deepEqual(context.activityChecks, result.activityChecks);
   assert.deepEqual(result.filters.requiredActivities, [cooking]);
   assert.deepEqual(departures(result.results), ["19-3"]);
   assert.deepEqual(result.activityChecks?.[0].reviews, [
