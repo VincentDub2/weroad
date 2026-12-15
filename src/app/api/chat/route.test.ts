@@ -50,7 +50,7 @@ test("the chat endpoint streams a sourced flight answer", async (t) => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_request, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
-    : [{ role: "assistant", content: "[FAQ 1] International flights " }, { content: "are not included." }]);
+    : [{ role: "assistant", content: "International flights " }, { content: "are not included.[faq:f1]" }]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(request()));
   const chunks = events.filter((event) => event.type === "text_delta");
@@ -117,8 +117,8 @@ test("applies a February Bali refinement before streaming the sourced flights an
     assert.match(change?.content ?? "", /"priceEur":929/);
     const { ref } = JSON.parse(change!.content).results[0];
     return [
-      { role: "assistant", content: "[FAQ 1] Bali has a February trip at €929.[trip:" + ref + "]" },
-      { content: "Return international flights are not included." },
+      { role: "assistant", content: "Bali has a February trip at €929.[faq:f999][trip:" + ref + "]" },
+      { content: "Return international flights are not included.[faq:f1]" },
     ];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
@@ -216,7 +216,7 @@ test("FAQ-only turns leave the existing search unchanged", async (t) => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_request, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
-    : [{ role: "assistant", content: "[FAQ 1] International flights are not included." }]);
+    : [{ role: "assistant", content: "International flights are not included.[faq:f1]" }]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Are flights included?")));
   assert.equal(events.some((event) => event.type === "search_updated"), false);
@@ -297,7 +297,7 @@ test("a successful trip update keeps its reply when the accompanying FAQ has no 
       tripCall("updateSearchFilters", { changes: february }),
       faqCall("teleportation", null, 1),
     ] }]
-    : [{ role: "assistant", content: "[FAQ unavailable] I changed the Bali dates and found a €929 departure." }]);
+    : [{ role: "assistant", content: "I couldn’t verify teleportation. I changed the Bali dates and found a €929 departure." }]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Change to February. Can I teleport there?")));
   const text = events.filter((event) => event.type === "text_delta").map(({ text }) => text).join("");
@@ -315,7 +315,9 @@ test("the assistant streams a plain clarification before calling a tool", async 
   ]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("I forgot to tell you when I can travel")));
-  assert.deepEqual(events.filter(e => e.type === "text_delta").map(e => e.text), ["When would you ", "like to travel?"]);
+  const chunks = events.filter(e => e.type === "text_delta").map(e => e.text);
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks.join(""), "When would you like to travel?");
   assert.equal(events.some((event) => event.type === "search_updated"), false);
 });
 
@@ -416,7 +418,7 @@ test("inspection reports the applied search and FAQ lookup without exposing priv
       tripCall("updateSearchFilters", { changes: february }),
       faqCall("Are flights included?", null, 1),
     ] }]
-    : [{ role: "assistant", content: "[FAQ 1] Flights are not included." }]);
+    : [{ role: "assistant", content: "Flights are not included.[faq:f1]" }]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Change to February. Are flights included?")));
   const tools = events.filter(event => event.type === "tool_result");
@@ -681,7 +683,7 @@ test("a private turn links to its trace with model usage and timed tools only", 
   const sessionId = crypto.randomUUID();
   const gateway = simulatedGateway((_, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
-    : [{ role: "assistant", content: "[FAQ 1] International flights are not included." }]);
+    : [{ role: "assistant", content: "International flights are not included.[faq:f1]" }]);
   const { spans, delivery } = captureSpans(t);
   t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
     const response = await gateway.fetch(input, init);
@@ -736,7 +738,7 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
       case 1: {
         const set = messages.findLast(m => m.role === "tool" && m.content.includes('"results"'))!;
         const { ref } = JSON.parse(set.content).results[0];
-        return [{ role: "assistant", content: "[FAQ 1] Flights are not included.[trip:" + ref + "]" }];
+        return [{ role: "assistant", content: "Flights are not included.[faq:f1][trip:" + ref + "]" }];
       }
       case 2: return [{ role: "assistant", tool_calls: [
         tripCall("searchTrips", { budgetEur: 800 }),
@@ -857,7 +859,7 @@ test("unknown, expired and incomplete references cannot present cards or cause a
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call % 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
     const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
-    const content = "Before[trip:" + previous + "]after[B trip:" + ref + "][" + ref + "][trip:unknown][trip:" + ref;
+    const content = "Before[trip:" + previous + "]after[B trip:" + ref + "][Btrip:" + ref + "][" + ref + "][trip:unknown][trip:" + ref;
     previous = ref;
     return [{ role: "assistant", content }];
   });

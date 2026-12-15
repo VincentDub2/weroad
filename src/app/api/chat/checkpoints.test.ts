@@ -128,13 +128,13 @@ test("only same-origin requests with a valid conversation ID may change memory",
   assert.equal((await DELETE(new Request(url, { method: "DELETE", body }))).status, 403);
 });
 
-test("tool limits reset each turn and the next generation sees the visible FAQ answer and fallback", async t => {
+test("tool limits reset each turn and memory keeps cited and uncited answers without reference tokens", async t => {
   const a = await browser(t);
   const prompts: string[][] = [];
   const gateway = simulatedGateway(({ messages }, call) => {
     prompts.push(messages.map(m => m.content));
     if (call % 2) return [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }];
-    return [{ role: "assistant", content: call === 2 ? "[FAQ 1] Flights are extra." : "Unsupported claim." }];
+    return [{ role: "assistant", content: call === 2 ? "Flights are extra.[faq:f1]" : "I can’t verify parking." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   for (const [i, question] of ["Flights?", "Is parking free?", "More?"].entries()) {
@@ -142,8 +142,20 @@ test("tool limits reset each turn and the next generation sees the visible FAQ a
     assert.match(await reply.text(), /"type":"done"/);
   }
   assert.equal(prompts[2][4], "Flights are extra.");
-  assert.match(prompts[4][8], /couldn’t find/);
-  assert.doesNotMatch(JSON.stringify(prompts[4]), /Unsupported claim/);
+  assert.equal(prompts[4][8], "I can’t verify parking.");
+});
+
+test("a previous FAQ reference cannot create a link without a fresh lookup", async t => {
+  const a = await browser(t);
+  const gateway = simulatedGateway((_, call) => call === 1
+    ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
+    : [{ role: "assistant", content: "Flights are extra.[faq:f1]" }]);
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  assert.match(await (await a.send("Are flights included?")).text(), /9841189586194/);
+  const followUp = await (await a.send("Can you repeat that?", true)).text();
+  assert.match(followUp, /Flights are extra/);
+  assert.doesNotMatch(followUp, /"type":"source"|\[faq:/);
+  assert.equal(gateway.calls(), 3);
 });
 
 test("deletion cannot race a stopped turn or its pending checkpoint", async t => {

@@ -470,6 +470,8 @@ async function inspection(page) {
   await chat.fill(mixed.question);
   await button("Send question").click();
   await expect(page.getByRole("log")).toContainText("International flights");
+  await expect(page.getByRole("log").getByRole("link", { name: "Are flights included?" })).toHaveAttribute("href", /9841189586194/);
+  await expect(page.getByRole("log")).not.toContainText("[faq:");
   await chat.fill("Keep my draft");
   await toggle.click();
   await expect(chat).toHaveValue("Keep my draft");

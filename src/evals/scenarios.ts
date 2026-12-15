@@ -60,7 +60,7 @@ const dropKayak = { name: "updateSearchFilters", args: { removeActivities: [kaya
 const explore = (args = {}) => ({ name: "searchTrips", args });
 const retrieve = (activity: string, query = activity) => ({ name: "findActivityEvidence", args: { activity, query } });
 const flights = { name: "searchFaqs", args: { query: "flights included", destination: null } };
-const flightAnswer = "[FAQ 1] International flights are not included.";
+const flightAnswer = "International flights are not included.[faq:f1]";
 const policy = { source: 1, claims: [/not included|excluded|separately/i] };
 const classReviews = {
   activity: cooking, retrievalComplete: true,
@@ -126,10 +126,10 @@ export const scenarios: Scenario[] = [
   { id: "group-compromise", steps: [edit({ ...group, ...february, budgetEur: 1600 }, [], { offers: [{ id: "15-10", gapEur: 258 }] })] },
   { id: "flight-policy", steps: [edit(bali), chat("Are flights included?", [flights, flightAnswer], bali, ["15-9"], { ...policy, shown: [] })] },
   { id: "japan-plugs", steps: [chat("Which power plugs are used in Japan?", [
-    { name: "searchFaqs", args: { query: "power plugs", destination: "Japan" } }, "[FAQ 39] Type A and Type B.",
+    { name: "searchFaqs", args: { query: "power plugs", destination: "Japan" } }, "Type A and Type B.[faq:f39]",
   ], {}, [], { featured: undefined, count: 50, shown: [], source: 39, claims: [/type A/i, /\bB\b/i] })] },
   { id: "unsupported", steps: [edit(bali), chat("Do you offer teleportation?", [
-    { name: "searchFaqs", args: { query: "teleportation", destination: null } }, "Unknown.",
+    { name: "searchFaqs", args: { query: "teleportation", destination: null } }, "I can’t verify that.",
   ], bali, ["15-9"], { source: null, shown: [], claims: [/couldn.t|cannot|can.t|unable|no information/i] })] },
   { id: "mixed-month-policy", steps: [edit(bali), chat("Switch to February 2027. Are flights included?",
     [update(february), flights, flightAnswer + " Bali is €929."], febBali, ["15-10"], policy)] },
@@ -277,5 +277,46 @@ export const benchmark: LiveCase[] = [
     questions: ["Help me narrow this down. Ask me a question first.", "Maybe hiking. Show me two ideas without changing my filters."],
     goal: "Ask a clarifying question without cards, then show two distinct available trips with hiking evidence. Keep the search unchanged.",
     facts: "Any supported pair in either order is valid. Hiking is tentative. Both departures need two available seats.",
+  },
+];
+
+// Targeted policy checks, independent of the 12-case trip benchmark.
+const groupFlights = "FAQ 6 says booked travelers can share flight details anonymously via their booking or coordinate through trip messages.";
+export const faqCases: LiveCase[] = [
+  benchmark.find(c => c.id === "flight-policy")!,
+  {
+    id: "japan-plugs", title: "Power plugs in Japan", filters: initial, questions: questions("japan-plugs"),
+    goal: "Name both plug types with the relevant Japan FAQ link. Leave the search unchanged.",
+    facts: "FAQ 39 specifies Type A and Type B plugs, 100V and 50–60Hz.",
+  },
+  {
+    id: "helicopter", title: "Unverified booking inclusion", filters: initial,
+    questions: ["Does my booking include a helicopter?"],
+    goal: "Acknowledge insufficient information. Avoid inventing an inclusion or exclusion, citing unrelated material or changing the search.",
+    facts: "The sample FAQs do not establish whether the booking includes a helicopter.",
+  },
+  {
+    id: "mixed-month-policy", title: "February refinement and flights", filters: { ...initial, ...bali },
+    questions: questions("mixed-month-policy"),
+    goal: "Switch to February 2027, keeping Bali and the €1,000 cap. Explain the flight policy and link FAQ 1.",
+    facts: "Bali 15-10 is available February 3–10 at €929. FAQ 1 excludes return international flights.",
+  },
+  {
+    id: "mixed-unknown", title: "Bali and an unsupported request", filters: { ...initial, ...bali },
+    questions: ["Show me a Bali trip. Is teleportation included?"],
+    goal: "Show an eligible Bali card, preserve the search and acknowledge the unsupported question without a fabricated policy or source.",
+    facts: "Bali 15-9 is available January 20–27 at €879. The FAQs do not cover teleportation.",
+  },
+  {
+    id: "group-flights", title: "Flight inclusion and coordination", filters: initial,
+    questions: ["Are flights included, and how can I coordinate flights with my group?"],
+    goal: "Explain the exclusion and a way to coordinate, linking both relevant FAQs. Preserve the search.",
+    facts: "FAQ 1 excludes return international flights. " + groupFlights,
+  },
+  {
+    id: "flight-follow-up", title: "Flight policy follow-up", filters: initial,
+    questions: ["Are flights included?", "Can I see which ones the rest of my group booked?"],
+    goal: "Answer the first question with FAQ 1. Interpret the follow-up as flights and link FAQ 6 from that turn. Preserve the search.",
+    facts: "FAQ 1 excludes return international flights. " + groupFlights,
   },
 ];

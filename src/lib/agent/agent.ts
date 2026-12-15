@@ -45,10 +45,8 @@ export async function streamAgentTurn(
   if (!destinations.length && currentSearch.query) {
     destinations.push(...mentionedDestinations(currentSearch.query));
   }
-  let faqRequested = false;
-  let tripRequested = false;
   const catalog = tripTools(currentSearch, emit, turnSignal, activityChecks);
-  const articles = new Map<number, Faq>();
+  const articles = new Map<string, Faq>();
   const faqTool = tool(
     (input) => {
       const { query, destination } = input;
@@ -57,8 +55,12 @@ export async function streamAgentTurn(
       const scope = destinations.find((name) => name.toLowerCase() === requestedDestination)
         ?? (destinations.length === 1 ? destinations[0] : null);
       const results = searchFaqs(query, scope);
-      for (const article of results) articles.set(article.id, article);
-      return report(results.length, results.map(({ id, title, body, destination }) => ({ id, title, body, destination })));
+      return report(results.length, results.map(article => {
+        const { id, title, body, destination } = article;
+        const ref = "f" + id;
+        articles.set(ref, article);
+        return { ref, title, body, destination };
+      }));
     },
     {
       name: "searchFaqs",
@@ -67,8 +69,7 @@ export async function streamAgentTurn(
     },
   );
 
-  const scope = () => ({ faqRequested, tripRequested });
-  const answer = streamAnswer(question, articles, emit, scope, catalog.resolveTrip);
+  const answer = streamAnswer(articles, emit, catalog.resolveTrip);
   const agent = createAgent({
     checkpointer: thread?.saver,
     // Cancel models and tools, but let the graph drain its last checkpoint before releasing the thread.
@@ -94,11 +95,11 @@ export async function streamAgentTurn(
         afterAgent({ messages }) {
           const last = messages.at(-1);
           if (!thread || !AIMessage.isInstance(last) || last.tool_calls?.length) return;
-          // Replace the same message by ID so future turns see the public answer, including FAQ fallbacks.
+          // Replace the same message by ID so future turns see the public answer, without reference markers.
           let text = "";
-          const display = streamAnswer(question, articles, event => {
+          const display = streamAnswer(articles, event => {
             if (event.type === "text_delta") text += event.text;
-          }, scope, catalog.resolveTrip);
+          }, catalog.resolveTrip);
           display.write(last.text);
           display.finish();
           const updates: (AIMessage | ToolMessage)[] = [];
@@ -126,11 +127,6 @@ export async function streamAgentTurn(
             }
           }
           return response;
-        },
-        wrapToolCall(request, handler) {
-          if (request.toolCall.name === "searchFaqs") faqRequested = true;
-          else tripRequested = true;
-          return handler(request);
         },
       }),
     ],

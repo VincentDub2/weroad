@@ -17,6 +17,17 @@ npm run eval:judge -- baseline
 
 The [evaluation campaign](../.scratch/trip-search/evaluation-campaign.md) scores outcomes independently of the scripted regression suite. It checks structured departures in applied updates and cards against the export. The judge considers free text, compromises, evidence quality and presentation. A verified inventory violation overrides a positive judge verdict. Inspect the conversation and tool evidence before acting on the scores.
 
+## Check FAQ answers and citations
+
+Run the [seven targeted conversations](../src/evals/scenarios.ts) separately from the trip benchmark. They cover eight traveler turns, including mixed requests, unsupported questions and a follow-up. Use the same credentials and capture settings as the pilot.
+
+```sh
+LANGFUSE_CAPTURE_CONTENT=true npm run eval:faq -- faq-review
+npm run eval:judge -- faq-review
+```
+
+Check whether each linked article supports the claim and was retrieved during that turn. Look for an honest acknowledgment when evidence is missing. In mixed replies, compare the saved search and visible cards with the traveler’s request. The reports show complete turn latency. They do not measure time to first visible text.
+
 ## Run the full benchmark
 
 Choose a fresh name. The benchmark repeats the three pilot conversations and adds nine cases, for up to 24 traveler turns and 12 judge calls. Each conversation starts independently. A turn that hits an execution limit ends that conversation. The recorder saves the partial attempt and continues with the next case.
