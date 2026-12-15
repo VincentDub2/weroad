@@ -95,7 +95,7 @@ test("isolates owners with the same UUID, restores one copy and deletes only the
   const prompts: string[][] = [];
   const gateway = simulatedGateway(({ messages }) => {
     prompts.push(messages.map(m => m.content));
-    return [{ role: "assistant", content: "[TRIP] Ready." }];
+    return [{ role: "assistant", content: "Ready." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   await (await a.send("A")).text();
@@ -179,7 +179,7 @@ test("deletion cannot race a stopped turn or its pending checkpoint", async t =>
 
 test("a second runtime restores durable state and starts empty in memory mode", async t => {
   const a = await browser(t);
-  t.mock.method(globalThis, "fetch", simulatedGateway(() => [{ role: "assistant", content: "[TRIP] Ready." }]).fetch);
+  t.mock.method(globalThis, "fetch", simulatedGateway(() => [{ role: "assistant", content: "Ready." }]).fetch);
   await (await a.send("Hello")).text();
   const other = await initializeCheckpoints(process.env);
   try {
@@ -195,7 +195,7 @@ test("a rejected batch leaves no unmatched tool requests in a follow-up", async 
   const gateway = simulatedGateway(({ messages }, call) => {
     prompts.push(messages.map(m => m.role));
     if (call === 1) return [{ role: "assistant", tool_calls: [faqCall("flights"), faqCall("visas", null, 1)] }];
-    return [{ role: "assistant", content: "[TRIP] Ready." }];
+    return [{ role: "assistant", content: "Ready." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   assert.match(await (await a.send("Both?")).text(), /tool_calls/);
@@ -215,7 +215,7 @@ test("an aborted stream holds its lease until a delayed native save completes", 
     await resume.promise;
     return put(...args);
   });
-  t.mock.method(globalThis, "fetch", simulatedGateway(() => [{ role: "assistant", content: "[TRIP] Ready." }]).fetch);
+  t.mock.method(globalThis, "fetch", simulatedGateway(() => [{ role: "assistant", content: "Ready." }]).fetch);
   const controller = new AbortController();
   const reply = await a.send("Delayed", false, controller.signal);
   await started.promise;
@@ -237,7 +237,7 @@ function lowThreshold(t: TestContext) {
   t.after(() => { process.env = prior; });
 }
 
-const longReply = "[TRIP] Old wording. " + "Travel details. ".repeat(90);
+const longReply = "Old wording. " + "Travel details. ".repeat(90);
 const privateSummary = "Internal context. Cooking classes preferred. Japan rejected. January card 15-9, €879.";
 
 test("native compression persists across requests and only the active search controls a follow-up", async t => {
@@ -329,7 +329,7 @@ for (const failure of ["provider", "empty", "timeout", "cancel"] as const) {
     const a = await browser(t);
     const controller = new AbortController();
     const gateway = simulatedGateway(({ messages }, call) => [{
-      role: "assistant", content: call === 1 ? longReply : messages.length === 1 ? privateSummary : "[TRIP] Recovered.",
+      role: "assistant", content: call === 1 ? longReply : messages.length === 1 ? privateSummary : "Recovered.",
     }]);
     let fail = true;
     let attempts = 0;
@@ -374,7 +374,7 @@ test("failed compression after a search update cannot reapply the tool or leak i
       id: "change", index: 0, type: "function",
       function: { name: "updateSearchFilters", arguments: JSON.stringify({ changes: { query: "Bali" } }) },
     }] }];
-    return [{ role: "assistant", content: messages.length === 1 ? privateSummary : "[TRIP] Back to planning." }];
+    return [{ role: "assistant", content: messages.length === 1 ? privateSummary : "Back to planning." }];
   });
   let fail = true;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

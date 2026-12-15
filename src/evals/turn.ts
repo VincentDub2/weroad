@@ -6,7 +6,7 @@ import type { Alternative } from "@/app/catalog/alternatives";
 import { defaultLimits, streamAgentTurn, type ChatThread } from "@/lib/agent/agent";
 import type { ChatEvent } from "@/lib/agent/chat-events";
 import { gatewayOptions } from "@/lib/agent/gateway";
-import { fixtureArgs, simulatedGateway } from "@/lib/agent/gateway.fixture";
+import { fixtureArgs, fixtureText, simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { key, type Candidate, type Outcome } from "./grade";
 import type { startTrace } from "@/lib/agent/langfuse";
 import type { Step } from "./scenarios";
@@ -20,7 +20,7 @@ function scriptedModel(step: Playback) {
   const gateway = simulatedGateway(({ messages }, call) => {
     const reply = step.script?.[call - 1];
     if (!reply) throw new Error("End of fixture stream");
-    if (typeof reply === "string") return [{ role: "assistant", content: reply }];
+    if (typeof reply === "string") return [{ role: "assistant", content: fixtureText(reply, messages) }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: crypto.randomUUID(), type: "function",
       function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },

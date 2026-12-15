@@ -76,7 +76,7 @@ test("a hypothetical Bali compromise and rejection preserve the €800 cap until
     assert.equal(context.budgetEur, updated ? 929 : 800);
     assert.equal(context.exactMatchCount, updated ? 1 : 0);
     if (question === "No, keep my cap.") {
-      return [{ role: "assistant", content: "[TRIP] I’ll keep your €800 cap." }];
+      return [{ role: "assistant", content: "I’ll keep your €800 cap." }];
     }
     const accepted = question === "Yes, raise the cap to that price.";
     if (!results.length) return [{ role: "assistant", tool_calls: [accepted

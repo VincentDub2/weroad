@@ -124,6 +124,7 @@ function TurnLog({ turns, streaming }: Pick<Session, "turns" | "streaming">) {
           {turn.tools.map((event, i) => <ToolRow key={i} event={event} />)}
         </ol>
       ) : <p className="mt-2">{pending ? "Waiting for tools…" : "No tool results recorded."}</p>}
+      {turn.recommendations && <p>Shown · {count(turn.recommendations.trips.length, "trip")}</p>}
       {turn.traceUrl && (
         <a className="inline-flex items-center gap-1 font-semibold text-rose-800 underline" href={turn.traceUrl} target="_blank" rel="noreferrer">
           Open trace <ExternalLink size={13} aria-hidden="true" />

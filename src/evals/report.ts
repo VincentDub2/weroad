@@ -1,3 +1,4 @@
+import { answerParts } from "@/lib/agent/chat-events";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { Assessment } from "./judge";
 import type { Recording } from "./pilot";
@@ -74,16 +75,17 @@ export function conversationReport(raw: Recording, assessment: Assessment) {
       (t.exportFailed ? " · Export failed" : ""), "", ...(t.manualEdit ? ["**Manual edit** · `" + JSON.stringify(t.manualEdit.change) + "` · Featured departures · " +
         (t.manualEdit.featured.join(", ") || "none"), ""] : []),
       "**Starting search** · " + search(t.before), "",
-      "**Traveler**", "", quote(t.question), "", "**Assistant**", "", quote(t.answer || "(no visible text)"), "");
-    if (t.interruption) lines.push("**Interrupted** · " + t.interruption.reason, "");
-    if (!t.cards.length) lines.push("No cards displayed.", "");
-    for (const group of t.cards) {
-      for (const card of group.trips) {
+      "**Traveler**", "", quote(t.question), "", "**Assistant**", "");
+    for (const { text, card } of answerParts(t.answer, t.cards[0])) {
+      if (text.trim()) lines.push(quote(text.trim()), "");
+      if (card) {
         const dep = card.featuredDeparture;
         lines.push("- Card `" + dep.id + "` · " + dep.startingDate + " to " + dep.endingDate +
-          " · €" + dep.priceEur + " · " + dep.seatsLeft + " seats");
+          " · €" + dep.priceEur + " · " + dep.seatsLeft + " seats", "");
       }
     }
+    if (t.interruption) lines.push("**Interrupted** · " + t.interruption.reason, "");
+    if (!t.cards.length) lines.push("No cards displayed.", "");
     for (const check of t.updates.at(-1)?.checks ?? []) {
       lines.push("", "**Accepted evidence for " + check.activity + "**", "");
       for (const { tripId, evidence } of check.reviews) {

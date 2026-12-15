@@ -44,8 +44,8 @@ export function tripTools(
   let current = initialSearch;
   let checks = keepActivityChecks(current.requiredActivities, initialChecks);
   const activities = activityEvidenceForTurn();
-  const resultSets = new Map<string, Recommendations>();
-  let presented = false;
+  const prefix = "r" + crypto.randomUUID().slice(0, 8);
+  const references = new Map<string, { filters: CurrentSearch; card: Recommendations["trips"][number] }>();
   const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
   let context = modelSearchContext(current, checks, search(current).length);
 
@@ -53,17 +53,17 @@ export function tripTools(
     const exclusions: Exclusions = {};
     const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters, exclusions);
     const count = results.length;
-    const resultSetId = crypto.randomUUID();
-    const ranked = summarize(results);
-    resultSets.set(resultSetId, {
-      filters,
-      trips: ranked.map(({ id, featuredDeparture, activityEvidence }) => ({ id, featuredDeparture, activityEvidence })),
+    const ranked = summarize(results).map(result => {
+      const ref = prefix + "-" + (references.size + 1);
+      const { id, featuredDeparture, activityEvidence } = result;
+      references.set(ref, { filters, card: { id, featuredDeparture, activityEvidence } });
+      return { ref, ...result };
     });
     return {
       results,
       inspection: { fields: changedFields(current, filters, reviewed), exclusions, alternatives: alternatives.length },
       output: {
-        resultSetId, filters, results: ranked, count, alternatives,
+        filters, results: ranked, count, alternatives,
         activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
       },
     };
@@ -95,7 +95,7 @@ export function tripTools(
     },
     {
       name: "searchTrips",
-      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Pass the returned resultSetId and selected tripIds to showTrips to display cards from the top three results. Never changes the saved search.",
+      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Use [trip:REF] in the reply to display an exact result by its ref. Never changes the saved search.",
       schema: searchChangesSchema,
     },
   );
@@ -141,7 +141,7 @@ export function tripTools(
     },
     {
       name: "updateSearchFilters",
-      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements.",
+      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements. Use [trip:REF] in the reply to display an exact result by its ref.",
       schema: z.strictObject({
         changes: searchChangesSchema.omit({ requiredActivities: true }).optional(),
         addActivities: z.array(activityAdditionSchema).max(10).optional(),
@@ -150,35 +150,14 @@ export function tripTools(
     },
   );
 
-  const show = tool(
-    (input) => {
-      const { resultSetId, tripIds } = input;
-      const { report, reject } = timeTool("showTrips", emit);
-      if (presented) return reject("This reply already has cards.");
-      const set = resultSets.get(resultSetId);
-      if (!set) return reject("Use a resultSetId from this turn.");
-      const selected: Recommendations["trips"] = [];
-      for (const id of tripIds) {
-        const trip = set.trips.find(t => t.id === id);
-        if (!trip || selected.includes(trip)) return reject("Select distinct IDs from this result set.");
-        if (trip.featuredDeparture.seatsLeft < current.partySize) {
-          return reject("Search again for departures with room for the current party.");
-        }
-        selected.push(trip);
-      }
-      signal.throwIfAborted();
-      presented = true;
-      emit({ type: "trips_shown", recommendations: { filters: set.filters, trips: selected } });
-      return report(selected.length, {
-        cards: selected.map(({ id, featuredDeparture }) => ({ tripId: id, departureId: featuredDeparture.id })),
-      });
-    },
-    {
-      name: "showTrips",
-      description: "Display cards once in this reply. Copy resultSetId and one to three distinct IDs in display order from the results of one searchTrips or updateSearchFilters call this turn. Never use activity candidates or alternative IDs. Does not change filters.",
-      schema: z.strictObject({ resultSetId: z.string(), tripIds: z.array(z.int().positive()).min(1).max(3) }),
-    },
-  );
+  // Every search has its own filters object, even for identical criteria.
+  function resolveTrip(ref: string, shown: Recommendations | undefined, offset: number): Recommendations | undefined {
+    const match = references.get(ref);
+    if (!match || signal.aborted || match.card.featuredDeparture.seatsLeft < current.partySize) return;
+    if (shown && (shown.filters !== match.filters || shown.trips.length >= 3 ||
+        shown.trips.some(card => card.id === match.card.id))) return;
+    return { filters: match.filters, trips: [...shown?.trips ?? [], { ...match.card, offset }] };
+  }
 
-  return { tools: [explore, evidence, details, update, show], context: () => context };
+  return { tools: [explore, evidence, details, update], context: () => context, resolveTrip };
 }

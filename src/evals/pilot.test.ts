@@ -15,7 +15,7 @@ test("pilot records the actual answer, search, tool inputs and outputs, and one 
     return call === 1 ? [{ role: "assistant", tool_calls: [{
       index: 0, id: "change", type: "function",
       function: { name: "updateSearchFilters", arguments: JSON.stringify({ changes: { query: "Bali" } }) },
-    }] }] : [{ role: "assistant", content: "[TRIP] Bali fits." }];
+    }] }] : [{ role: "assistant", content: "Bali fits." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const raw = await recordConversation(pilot[2], "fixture", {
@@ -31,6 +31,29 @@ test("pilot records the actual answer, search, tool inputs and outputs, and one 
   assert.deepEqual(first.tools[0].input, { changes: { query: "Bali" } });
   assert.match(JSON.stringify(first.tools[0].output), /15-9/);
   assert.deepEqual(first.violations, []);
+});
+
+test("the report interleaves each card once in the same order as the live answer", async t => {
+  const { conversationReport } = await import("./report");
+  t.mock.method(LangfuseSpanProcessor.prototype, "onEnd", () => {});
+  t.mock.method(LangfuseSpanProcessor.prototype, "forceFlush", async () => {});
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [{
+      index: 0, id: "search", type: "function", function: { name: "searchTrips", arguments: "{}" },
+    }] }];
+    const [a, b] = JSON.parse(messages.at(-1)!.content).results;
+    return [{ role: "assistant", content: "First choice[trip:" + b.ref + "]Next idea[trip:" + a.ref + "]Any questions?" }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const raw = await recordConversation({ ...pilot[2], filters: initial, questions: ["Two ideas"] }, "fixture", {
+    publicKey: "test", secretKey: "test", base: "https://fixture.invalid", project: "pilot", capture: true,
+  });
+  const [turn] = raw.turns;
+  assert.equal(turn.cards.length, 1);
+  const report = conversationReport(raw, { model: "fixture", rubric: "fixture", ms: 0, costUSD: null });
+  assert.match(report, /First choice[^]*Card [^]*Next idea[^]*Card [^]*Any questions/);
+  assert.deepEqual([...report.matchAll(/- Card `([\d-]+)`/g)].map(m => m[1]),
+    turn.cards[0].trips.map(card => card.featuredDeparture.id));
 });
 
 test("inventory checks use catalog facts and actual departure constraints", () => {
@@ -106,7 +129,7 @@ test("the 12-case benchmark applies manual edits without sending goals to the ag
   const prompts: string[] = [];
   const gateway = simulatedGateway(({ messages }) => {
     prompts.push(messages[0].content);
-    return [{ role: "assistant", content: "[TRIP] OK" }];
+    return [{ role: "assistant", content: "OK" }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const raw = await recordConversation(scenario, "fixture", {

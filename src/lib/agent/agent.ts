@@ -1,7 +1,7 @@
 import type { ActivityChecks } from "@/app/catalog/activity-checks";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, AIMessageChunk, RemoveMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, RemoveMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import {
   createAgent, createMiddleware, dynamicSystemPromptMiddleware, modelCallLimitMiddleware,
@@ -47,7 +47,6 @@ export async function streamAgentTurn(
   }
   let faqRequested = false;
   let tripRequested = false;
-  let hasTripHistory = false;
   const catalog = tripTools(currentSearch, emit, turnSignal, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
@@ -68,7 +67,8 @@ export async function streamAgentTurn(
     },
   );
 
-  const scope = () => ({ faqRequested, tripRequested, hasTripHistory });
+  const scope = () => ({ faqRequested, tripRequested });
+  const answer = streamAnswer(question, articles, emit, scope, catalog.resolveTrip);
   const agent = createAgent({
     checkpointer: thread?.saver,
     // Cancel models and tools, but let the graph drain its last checkpoint before releasing the thread.
@@ -98,21 +98,29 @@ export async function streamAgentTurn(
           let text = "";
           const display = streamAnswer(question, articles, event => {
             if (event.type === "text_delta") text += event.text;
-          }, scope);
+          }, scope, catalog.resolveTrip);
           display.write(last.text);
           display.finish();
-          if (text !== last.text) return { messages: [new AIMessage({ id: last.id, content: text })] };
+          const updates: (AIMessage | ToolMessage)[] = [];
+          if (text !== last.text) updates.push(new AIMessage({ id: last.id, content: text }));
+          // Store display order with the search. Assistant prose is an example the model may copy.
+          const selection = answer.selection() ?? display.selection();
+          if (selection) {
+            const source = messages.findLast((m: BaseMessage) => ToolMessage.isInstance(m) &&
+              (m.name === "searchTrips" || m.name === "updateSearchFilters") && m.text.includes(selection.ref));
+            if (ToolMessage.isInstance(source) && source.id) {
+              const displayedCards = selection.cards.map(card => ({ tripId: card.id, departureId: card.featuredDeparture.id }));
+              const content = JSON.stringify({ ...JSON.parse(source.text), displayedCards });
+              updates.push(new ToolMessage({ ...source, content }));
+            }
+          }
+          if (updates.length) return { messages: updates };
         },
         async wrapModelCall(request, handler) {
-          // A recall answer can use a prior card or a native summary without making another trip call.
-          hasTripHistory = request.messages.some(message =>
-            message.additional_kwargs.lc_source === "summarization" ||
-            (ToolMessage.isInstance(message) && message.name === "showTrips"),
-          );
           const response = await handler(request);
           if (AIMessageChunk.isInstance(response)) {
             for (const call of response.tool_call_chunks ?? []) {
-              if (call.name !== "updateSearchFilters" && call.name !== "showTrips") continue;
+              if (call.name !== "updateSearchFilters") continue;
               // LangChain may repair partial tool JSON for display. Writes require complete JSON.
               JSON.parse(call.args ?? "");
             }
@@ -128,7 +136,6 @@ export async function streamAgentTurn(
     ],
   });
 
-  const answer = streamAnswer(question, articles, emit, scope);
   try {
     const stream = await agent.stream(
       { messages: [{ role: "user", content: question }] },

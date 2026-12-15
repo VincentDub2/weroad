@@ -62,7 +62,7 @@ export async function recordConversation(scenario: LiveCase, apiKey: string, con
     turns.push({
       question, before, ...(manualEdit && { manualEdit }), updates, after: session.filters,
       answer: events.filter(e => e.type === "text_delta").map(e => e.text).join(""),
-      cards: events.filter(e => e.type === "trips_shown").map(e => e.recommendations),
+      cards: events.filter(e => e.type === "trips_shown").slice(-1).map(e => e.recommendations),
       sources: events.filter(e => e.type === "source"), tools,
       toolResults: events.filter(e => e.type === "tool_result"),
       violations: [...violations], interruption, traceId: trace.traceId, traceUrl: trace.url,

@@ -63,7 +63,7 @@ export function applyTurnEvent(turn: Turn, event: ChatEvent): Turn {
   switch (event.type) {
     case "trips_shown": {
       const cards = recommendationsSchema.safeParse(event.recommendations);
-      return cards.success && !turn.recommendations ? { ...turn, recommendations: cards.data } : turn;
+      return cards.success && cards.data.trips.length > (turn.recommendations?.trips.length ?? 0) ? { ...turn, recommendations: cards.data } : turn;
     }
     case "tool_result": {
       const tool = toolResultSchema.safeParse(event);

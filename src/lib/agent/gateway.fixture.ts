@@ -38,25 +38,36 @@ export function faqCall(query: string, destination: string | null = null, index 
 }
 
 // Resolve dynamic references from actual tool responses, scoped to this traveler message.
-export function fixtureArgs(call: { args: object; resultIndex?: number; reviews?: ActivityReviews }, messages: ModelRequest["messages"]) {
-  if (call.resultIndex === undefined && !call.reviews) return call.args;
-  const outputs = messages.slice(messages.findLastIndex(m => m.role === "user") + 1)
+function toolOutputs(messages: ModelRequest["messages"]) {
+  return messages.slice(messages.findLastIndex(m => m.role === "user") + 1)
     .filter(m => m.role === "tool").map(m => JSON.parse(m.content));
-  if (call.reviews) {
-    const addActivities = call.reviews.map(({ activity, retrievalComplete, reviews }) => {
-      const candidates = outputs.filter(o => o.activity === activity).flatMap(o => o.candidates);
-      const evidenceIds = reviews.flatMap(({ tripId, evidence }) => {
-        if (!evidence) return [];
-        const passages = candidates.filter(c => c.tripId === tripId).flatMap(c => c.excerpts);
-        const passage = passages.find(p => p.source === evidence.source && p.text.includes(evidence.text));
-        if (!passage) throw new Error(`Fixture could not find ${activity} evidence for trip ${tripId}`);
-        return [passage.ref];
-      });
-      return { activity, evidenceIds, retrievalComplete,
-        unsupportedTripIds: reviews.filter(r => !r.evidence).map(r => r.tripId) };
+}
+
+// {{search index:trip ID}} stands for the reference the live model would copy.
+export function fixtureText(text: string, messages: ModelRequest["messages"]) {
+  if (!text.includes("{{")) return text;
+  const sets = toolOutputs(messages).filter(o => o.results);
+  return text.replace(/\{\{(\d+):(\d+)\}\}/g, (_, index, id) => {
+    const trip = sets[index].results.find((r: { id: number }) => r.id === Number(id));
+    if (!trip?.ref) throw new Error("Missing fixture trip " + id);
+    return "[trip:" + trip.ref + "]";
+  });
+}
+
+export function fixtureArgs(call: { args: object; reviews?: ActivityReviews }, messages: ModelRequest["messages"]) {
+  if (!call.reviews) return call.args;
+  const outputs = toolOutputs(messages);
+  const addActivities = call.reviews.map(({ activity, retrievalComplete, reviews }) => {
+    const candidates = outputs.filter(o => o.activity === activity).flatMap(o => o.candidates);
+    const evidenceIds = reviews.flatMap(({ tripId, evidence }) => {
+      if (!evidence) return [];
+      const passages = candidates.filter(c => c.tripId === tripId).flatMap(c => c.excerpts);
+      const passage = passages.find(p => p.source === evidence.source && p.text.includes(evidence.text));
+      if (!passage) throw new Error(`Fixture could not find ${activity} evidence for trip ${tripId}`);
+      return [passage.ref];
     });
-    return { ...call.args, addActivities };
-  }
-  const sets = outputs.filter(value => value.resultSetId);
-  return { ...call.args, resultSetId: sets[call.resultIndex!].resultSetId };
+    return { activity, evidenceIds, retrievalComplete,
+      unsupportedTripIds: reviews.filter(r => !r.evidence).map(r => r.tripId) };
+  });
+  return { ...call.args, addActivities };
 }

@@ -115,8 +115,9 @@ test("applies a February Bali refinement before streaming the sourced flights an
     }
     const change = messages.find(({ role, content }) => role === "tool" && content.includes("2027-02-03"));
     assert.match(change?.content ?? "", /"priceEur":929/);
+    const { ref } = JSON.parse(change!.content).results[0];
     return [
-      { role: "assistant", content: "[FAQ 1] Bali has a February trip at €929. " },
+      { role: "assistant", content: "[FAQ 1] Bali has a February trip at €929.[trip:" + ref + "]" },
       { content: "Return international flights are not included." },
     ];
   });
@@ -126,6 +127,7 @@ test("applies a February Bali refinement before streaming the sourced flights an
   const applied = events.find((event) => event.type === "search_updated");
   assert.deepEqual(applied?.filters, { ...january, ...february });
   assert.equal(applied?.results[0]?.featuredDeparture.priceEur, 929);
+  assert.equal(events.find(e => e.type === "trips_shown")?.recommendations.trips[0].featuredDeparture.id, "15-10");
   assert.equal(applied?.results[0]?.featuredDeparture.startingDate, "2027-02-03");
   assert.ok(events.findIndex((event) => event.type === "search_updated") <
     events.findIndex((event) => event.type === "text_delta"));
@@ -165,14 +167,11 @@ test("saved context counts all matches and ignores hypothetical results, cards a
   const gateway = simulatedGateway(({ messages }, call) => {
     prompts.push(messages[0].content);
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "Bali" })] }];
-    if (call === 2) {
-      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
-      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
-    }
-    if (call === 3) return [{ role: "assistant", tool_calls: [
+    if (call === 2) return [{ role: "assistant", tool_calls: [
       tripCall("updateSearchFilters", { changes: { budgetEur: 1 }, removeActivities: ["kayaking"] }),
     ] }];
-    return [{ role: "assistant", content: "Bali is another option." }];
+    const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
+    return [{ role: "assistant", content: "Bali is another option.[trip:" + ref + "]" }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("What about Bali?", {
@@ -180,7 +179,7 @@ test("saved context counts all matches and ignores hypothetical results, cards a
   })));
   assert.ok(events.some(e => e.type === "trips_shown"));
   assert.ok(events.some(e => e.type === "tool_result" && e.rejected));
-  assert.equal(prompts.length, 4);
+  assert.equal(prompts.length, 3);
   assert.equal(new Set(prompts).size, 1);
   const context = JSON.parse(prompts[0].split("\n").at(-1)!);
   assert.equal(context.exactMatchCount, 5);
@@ -264,7 +263,7 @@ test("prior turns are context while a manual budget removal stays in force", asy
   const prompts: string[] = [];
   const gateway = simulatedGateway(({ messages }, call) => {
     prompts.push(messages[0].content);
-    if (call === 1) return [{ role: "assistant", content: "[TRIP] I set the budget." }];
+    if (call === 1) return [{ role: "assistant", content: "I set the budget." }];
     if (call === 2) {
       assert.ok(messages.some(({ role, content }) => role === "user" && content.includes("€1,000")));
       return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
@@ -308,15 +307,15 @@ test("a successful trip update keeps its reply when the accompanying FAQ has no 
   assert.equal(events.at(-1)?.type, "done");
 });
 
-test("the assistant can ask a trip clarification before calling a tool", async (t) => {
+test("the assistant streams a plain clarification before calling a tool", async (t) => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway(() => [
-    { role: "assistant", content: "[TR" },
-    { content: "IP] When would you like to travel?" },
+    { role: "assistant", content: "When would you " },
+    { content: "like to travel?" },
   ]);
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("I forgot to tell you when I can travel")));
-  assert.ok(events.some((event) => event.type === "text_delta" && event.text === "When would you like to travel?"));
+  assert.deepEqual(events.filter(e => e.type === "text_delta").map(e => e.text), ["When would you ", "like to travel?"]);
   assert.equal(events.some((event) => event.type === "search_updated"), false);
 });
 
@@ -369,20 +368,17 @@ test("a broken stream preserves the update, cards and partial text without repla
   configureGateway(t, "fixture");
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
-    if (call === 2) {
-      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
-      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
-    }
-    return [{ role: "assistant", content: "Here is Bali." }];
+    const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
+    return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "]" }];
   });
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await gateway.fetch(input, init);
-    if (gateway.calls() < 3) return response;
+    if (gateway.calls() < 2) return response;
     const stream = (await response.text()).replace("[DONE]", JSON.stringify({ error: { message: "Broken stream" } }));
     return new Response(stream, { headers: response.headers });
   });
   const events = await readEvents(await POST(searchRequest("Switch to February and show me Bali.")));
-  assert.equal(gateway.calls(), 3);
+  assert.equal(gateway.calls(), 2);
   assert.equal(events.filter(e => e.type === "search_updated").length, 1);
   assert.equal(events.filter(e => e.type === "trips_shown").length, 1);
   assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Here is Bali." }]);
@@ -485,18 +481,15 @@ function captureTrace(t: TestContext, gateway: typeof fetch, detailed = true) {
 test("detailed tracing connects the reply and model calls to the selected search result", async t => {
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
-    if (call === 2) {
-      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
-      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
-    }
-    return [{ role: "assistant", content: "Here is Bali." }];
+    const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
+    return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "]" }];
   });
   const readTrace = captureTrace(t, gateway.fetch);
   const events = await readEvents(await POST(searchRequest("February please traveler@example.org +15551234567",
     january)));
   assert.equal(events.at(-1)?.type, "done");
   assert.doesNotMatch(JSON.stringify(events), /resultSetId|tool_calls/);
-  const [turn, first, update, second, show, last] = readTrace();
+  const [turn, first, update, second] = readTrace();
   assert.match(JSON.parse(turn.input).question, /February please/);
   assert.deepEqual(JSON.parse(turn.input).currentSearch, january);
   assert.equal(JSON.parse(turn.output).answer, "Here is Bali.");
@@ -506,10 +499,8 @@ test("detailed tracing connects the reply and model calls to the selected search
   assert.deepEqual(JSON.parse(update.input), { changes: february });
   const result = JSON.parse(update.output);
   assert.equal(result.results[0].featuredDeparture.id, "15-10");
-  assert.ok(result.resultSetId && second.input.includes(result.resultSetId));
-  assert.deepEqual(JSON.parse(show.input), { resultSetId: result.resultSetId, tripIds: [15] });
-  assert.deepEqual(JSON.parse(show.output), { cards: [{ tripId: 15, departureId: "15-10" }] });
-  assert.match(last.output, /Here is Bali/);
+  assert.ok(result.results[0].ref && second.input.includes(result.results[0].ref));
+  assert.match(second.output, /Here is Bali/);
 });
 
 test("every generation matches the gateway's complete history, tool exchanges and available schemas", async t => {
@@ -517,7 +508,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
   // Exercise large trace payloads without compressing this particular conversation.
   process.env.CHAT_SUMMARY_TOKENS = "30000";
   const id = crypto.randomUUID();
-  const seed = simulatedGateway((_, call) => [{ role: "assistant", content: "[TRIP] " + "A".repeat(3980) + " end " + call }]);
+  const seed = simulatedGateway((_, call) => [{ role: "assistant", content: "A".repeat(3980) + " end " + call }]);
   const mock = t.mock.method(globalThis, "fetch", seed.fetch);
   for (let i = 0; i < 9; i++) await readEvents(await POST(searchRequest("Previous question " + i, january, id, i > 0)));
   mock.mock.restore();
@@ -534,7 +525,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
   assert.deepEqual(spans.map(span => span.type), ["agent", "generation", "tool", "generation", "tool", "generation"]);
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[0].tools.map(tool => tool.function.name).sort(),
-    ["findActivityEvidence", "getTripDetails", "searchFaqs", "searchTrips", "showTrips", "updateSearchFilters"]);
+    ["findActivityEvidence", "getTripDetails", "searchFaqs", "searchTrips", "updateSearchFilters"]);
   for (const [index, request] of requests.entries()) {
     const input = JSON.parse(spans[1 + 2 * index].input);
     assert.deepEqual(input.tools, request.tools);
@@ -545,7 +536,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
       // LangChain adds streaming indices and omits the gateway's assistant display name.
       const actual = input.messages[i];
       for (const call of actual.tool_calls ?? []) delete call.index;
-      if (actual.tool_calls) actual.name = "model";
+      if (actual.role === "assistant") actual.name = "model";
       if (actual.role === "tool") {
         assert.deepEqual(actual.additional_kwargs, {});
         delete actual.additional_kwargs;
@@ -673,15 +664,15 @@ test("the turn deadline covers retry backoff and reports an elapsed interruption
 
 test("a rejected tool explains its own failure even if the agent recovers", async t => {
   const gateway = simulatedGateway((_, call) => call === 1
-    ? [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId: "unknown", tripIds: [15] })] }]
+    ? [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { removeActivities: ["kayaking"] })] }]
     : [{ role: "assistant", content: "Please search again." }]);
   const readTrace = captureTrace(t, gateway.fetch);
   await readEvents(await POST(searchRequest("Show me Bali.")));
-  const [turn, , show] = readTrace();
+  const [turn, , rejected] = readTrace();
   assert.equal(turn.level, undefined);
-  assert.equal(show.level, "ERROR");
-  assert.match(show.status_message, /Use a resultSetId from this turn/);
-  assert.equal(JSON.parse(show.output).error, show.status_message);
+  assert.equal(rejected.level, "ERROR");
+  assert.match(rejected.status_message, /inactive/);
+  assert.equal(JSON.parse(rejected.output).error, rejected.status_message);
 });
 
 test("a private turn links to its trace with model usage and timed tools only", async t => {
@@ -737,19 +728,17 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
   configureGateway(t, "gateway-fixture");
   const sessionId = crypto.randomUUID();
   const gateway = simulatedGateway(({ messages }, call) => {
-    switch ((call - 1) % 5) {
+    switch ((call - 1) % 4) {
       case 0: return [{ role: "assistant", tool_calls: [
         tripCall("updateSearchFilters", { changes: february }),
         faqCall("Are flights included?", null, 1),
       ] }];
       case 1: {
-        const set = messages.findLast(m => m.role === "tool" && m.content.includes("resultSetId"))!;
-        return [{ role: "assistant", tool_calls: [
-          tripCall("showTrips", { resultSetId: JSON.parse(set.content).resultSetId, tripIds: [15] }),
-        ] }];
+        const set = messages.findLast(m => m.role === "tool" && m.content.includes('"results"'))!;
+        const { ref } = JSON.parse(set.content).results[0];
+        return [{ role: "assistant", content: "[FAQ 1] Flights are not included.[trip:" + ref + "]" }];
       }
-      case 2: return [{ role: "assistant", content: "[FAQ 1] Flights are not included." }];
-      case 3: return [{ role: "assistant", tool_calls: [
+      case 2: return [{ role: "assistant", tool_calls: [
         tripCall("searchTrips", { budgetEur: 800 }),
         tripCall("getTripDetails", { tripId: 15 }, 1),
         tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 2),
@@ -787,7 +776,7 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
   assert.deepEqual(await search(sessionId), baseline);
   pending.reject(new Error("private timeout"));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(gateway.calls(), 10);
+  assert.equal(gateway.calls(), 8);
   assert.equal(flushes, 2);
   assert.equal(warnings.mock.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(warnings.mock.calls.map(call => call.arguments)), /private/);
@@ -796,22 +785,46 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
     assert.equal(attributes["session.id"], sessionId);
     assert.doesNotMatch(JSON.stringify(attributes), /cost_details|usage_details|Bali|flights|February|budgetEur/);
   }
-  for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs", "showTrips"]) {
+  for (const tool of ["updateSearchFilters", "getTripDetails", "searchTrips", "searchFaqs"]) {
     assert.ok(spans.some(span => span.name === tool), tool + " missing from " + spans.map(s => s.name));
   }
 });
 
-test("showTrips selects the requested Bali result set even after searching another month", async t => {
+test("split inline references present only the selected departures in mention order", async t => {
+  configureGateway(t, "fixture");
+  let output: { results: { id: number; ref: string }[] } | undefined;
+  const gateway = simulatedGateway(({ messages }, call) => {
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    const result = JSON.parse(messages.at(-1)!.content);
+    output = result;
+    const [a, b] = result.results;
+    return [
+      { role: "assistant", content: "First[tri" },
+      { content: `p:${b.ref}]Next[trip:${a.ref}][trip:${a.ref}]End` },
+    ];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("Two ideas", { partySize: 1, referenceDate: january.referenceDate })));
+  assert.equal(gateway.calls(), 2);
+  assert.ok(output && !("resultSetId" in output));
+  assert.deepEqual(events.filter(e => e.type === "text_delta").map(e => e.text), ["First", "Next", "End"]);
+  const cards = events.filter(e => e.type === "trips_shown");
+  assert.equal(cards.length, 2);
+  assert.deepEqual(cards[1].recommendations.trips.map(c => [c.id, c.offset]), [
+    [output.results[1].id, 5], [output.results[0].id, 9],
+  ]);
+});
+
+test("a reference selects the requested Bali result set even after searching another month", async t => {
   configureGateway(t, "fixture");
   for (const [index, id, price] of [[0, "15-9", 879], [1, "15-10", 929]] as const) {
     const gateway = simulatedGateway(({ messages }, call) => {
       const sets = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
       if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
       if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", february)] }];
-      if (call === 3) return [{ role: "assistant", tool_calls: [
-        tripCall("showTrips", { resultSetId: sets[index].resultSetId, tripIds: [15] }),
-      ] }];
-      return [{ role: "assistant", content: "Here is Bali." }];
+      const ref = sets[index].results[0].ref;
+      const other = sets[1 - index].results[0].ref;
+      return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "][trip:" + other + "]" }];
     });
     const mock = t.mock.method(globalThis, "fetch", gateway.fetch);
     const events = await readEvents(await POST(searchRequest("Explore both months.")));
@@ -825,37 +838,37 @@ test("showTrips selects the requested Bali result set even after searching anoth
   }
 });
 
-test("an incomplete showTrips argument cannot publish cards even with a valid selection", async t => {
+test("a second search cannot contribute a different trip to the same reply", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway(({ messages }, call) => {
-    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
-    const { resultSetId } = JSON.parse(messages.at(-1)!.content);
-    const partial = JSON.stringify({ resultSetId, tripIds: [15] }).slice(0, -1);
-    return [{ role: "assistant", tool_calls: [tripCall("showTrips", partial)] }];
+    if (call <= 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    const [first, second] = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content).results);
+    return [{ role: "assistant", content: "[trip:" + first[0].ref + "][trip:" + second[1].ref + "]" }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
-  const events = await readEvents(await POST(searchRequest("Show me Bali.")));
-  assert.equal(events.at(-1)?.type, "interrupted");
-  assert.ok(!events.some(e => e.type === "trips_shown"));
+  const events = await readEvents(await POST(searchRequest("Two searches", { partySize: 1, referenceDate: january.referenceDate })));
+  assert.equal(events.filter(e => e.type === "trips_shown").length, 1);
+  assert.equal(gateway.calls(), 3);
 });
 
-test("showTrips rejects stale, mismatched and duplicate choices and presents only once", async t => {
+test("unknown, expired and incomplete references cannot present cards or cause a retry", async t => {
   configureGateway(t, "fixture");
+  let previous = "";
   const gateway = simulatedGateway(({ messages }, call) => {
-    const tools = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
-    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
-    if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "Japan", budgetEur: null })] }];
-    if (call <= 7) return [{ role: "assistant", tool_calls: [tripCall("showTrips", {
-      resultSetId: call === 3 ? "expired" : tools[0].resultSetId,
-      tripIds: call === 4 ? [2] : call === 5 ? [15, 15] : [15],
-    })] }];
-    return [{ role: "assistant", content: "Bali." }];
+    if (call % 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
+    const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
+    const content = "Before[trip:" + previous + "]after[B trip:" + ref + "][" + ref + "][trip:unknown][trip:" + ref;
+    previous = ref;
+    return [{ role: "assistant", content }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
-  const events = await readEvents(await POST(searchRequest("Show me Bali.")));
-  assert.equal(events.filter(e => e.type === "trips_shown").length, 1);
-  assert.equal(events.filter(e => e.type === "tool_result" && e.rejected).length, 4);
-  assert.ok(!events.some(e => e.type === "search_updated"));
+  for (let i = 0; i < 2; i++) {
+    const events = await readEvents(await POST(searchRequest("Show me Bali.")));
+    assert.ok(!events.some(e => e.type === "trips_shown"));
+    assert.equal(events.filter(e => e.type === "text_delta").map(e => e.text).join(""), "Beforeafter");
+    assert.equal(events.at(-1)?.type, "done");
+  }
+  assert.equal(gateway.calls(), 4);
 });
 
 test("a follow-up includes the earlier cards in display order even after a manual edit", async t => {
@@ -865,24 +878,22 @@ test("a follow-up includes the earlier cards in display order even after a manua
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
     if (call === 2) {
-      const { resultSetId, results } = JSON.parse(messages.at(-1)!.content);
-      const tripIds = results.slice(0, 2).reverse().map((row: { id: number }) => row.id);
-      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds })] }];
+      const [a, b] = JSON.parse(messages.at(-1)!.content).results;
+      return [{ role: "assistant", content: "Here are two.[trip:" + b.ref + "][trip:" + a.ref + "]" }];
     }
-    if (call === 3) return [{ role: "assistant", content: "[Trip" }, { content: " card] Here are two." }];
     restored = messages;
-    return [{ role: "assistant", content: "[TRIP] The second one." }];
+    return [{ role: "assistant", content: "The second one." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Show me two trips.", { partySize: 1, referenceDate: january.referenceDate }, id)));
-  const cards = events.find(e => e.type === "trips_shown")!.recommendations.trips;
+  const cards = events.findLast(e => e.type === "trips_shown")!.recommendations.trips;
   assert.equal(cards.length, 2);
   const next = await readEvents(await POST(searchRequest("What was the second one?", january, id, true)));
   assert.deepEqual(next.map(e => e.type), ["text_delta", "done"]);
   assert.match(restored[0].content, /"query":"Bali"/);
-  assert.deepEqual(restored.map(m => m.role), ["system", "user", "assistant", "tool", "assistant", "tool", "assistant", "user"]);
-  assert.equal(restored[6].content, "Here are two.");
-  assert.deepEqual(JSON.parse(restored[5].content).cards, cards.map(({ id, featuredDeparture }) => ({
+  assert.deepEqual(restored.map(m => m.role), ["system", "user", "assistant", "tool", "assistant", "user"]);
+  assert.equal(restored[4].content, "Here are two.");
+  assert.deepEqual(JSON.parse(restored[3].content).displayedCards, cards.map(({ id, featuredDeparture }) => ({
     tripId: id, departureId: featuredDeparture.id,
   })));
 
@@ -896,10 +907,8 @@ test("an earlier result set cannot offer too few seats after a party size update
     if (call === 2) return [{ role: "assistant", tool_calls: [
       tripCall("updateSearchFilters", { changes: { partySize: 9 } }),
     ] }];
-    if (call === 3) return [{ role: "assistant", tool_calls: [
-      tripCall("showTrips", { resultSetId: JSON.parse(first!.content).resultSetId, tripIds: [15] }),
-    ] }];
-    return [{ role: "assistant", content: "That departure only seats eight." }];
+    const { ref } = JSON.parse(first!.content).results[0];
+    return [{ role: "assistant", content: "That departure only seats eight.[trip:" + ref + "]" }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("There are nine of us now.")));
@@ -907,7 +916,7 @@ test("an earlier result set cannot offer too few seats after a party size update
   assert.equal(events.filter(e => e.type === "trips_shown").length, 0);
 });
 
-test("maybe hiking stays text-only when the model omits showTrips", async t => {
+test("maybe hiking stays text-only when the model omits a reference", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_, call) => call === 1
     ? [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "hiking" })] }]
@@ -924,7 +933,6 @@ test("maybe hiking stays text-only when the model omits showTrips", async t => {
   assert.ok(!events.some(e => e.type === "search_updated"));
   assert.equal(gateway.calls(), 2);
   assert.ok(events.some(e => e.type === "text_delta" && e.text.includes("Peru")));
-  assert.ok(!events.some(e => e.type === "tool_result" && e.tool === "showTrips"));
   assert.ok(!events.some(e => e.type === "trips_shown"));
 });
 
@@ -935,14 +943,10 @@ test("a priced list cannot bypass an explicit text-only request, rejected select
       if (call === 1 || (mode === "ambiguous" && call === 2)) {
         return [{ role: "assistant", tool_calls: [tripCall("searchTrips", call === 1 ? {} : { budgetEur: 950 })] }];
       }
-      if ((mode === "explicit" || mode === "rejected") && call === 2) {
-        const { resultSetId } = JSON.parse(messages.find(m => m.role === "tool")!.content);
-        return [{ role: "assistant", tool_calls: [tripCall("showTrips", {
-          resultSetId: mode === "explicit" ? resultSetId : "stale", tripIds: [15],
-        })] }];
-      }
+      const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
+      const marker = mode === "explicit" ? "[trip:" + ref + "]" : mode === "rejected" ? "[trip:stale]" : "";
       return [{ role: "assistant", content: "1. **Bali 360°: Seminyak, Ubud, Rice Terraces & a Balinese Cooking Class** from €"
-        + (mode === "wrong price" ? "999" : "879") + (mode === "wrong title" ? "\n2. Imaginary island €700" : "") }];
+        + (mode === "wrong price" ? "999" : "879") + (mode === "wrong title" ? "\n2. Imaginary island €700" : "") + marker }];
     });
     const mock = t.mock.method(globalThis, "fetch", gateway.fetch);
     const events = await readEvents(await POST(searchRequest("Bali, " + mode)));
@@ -959,9 +963,9 @@ for (const capture of [false, true]) {
     const { spans, delivery } = captureSpans(t);
     const id = crypto.randomUUID();
     const gateway = simulatedGateway((_, call) => [{ role: "assistant", content: [
-      "[TRIP] " + "Long message. ".repeat(100),
+      "Long message. ".repeat(100),
       "Private summary traveler@example.org",
-      "[TRIP] Public answer",
+      "Public answer",
     ][call - 1] }]);
     const requests: { tools?: unknown[] }[] = [];
     t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
@@ -975,7 +979,7 @@ for (const capture of [false, true]) {
     spans.length = 0;
     const events = await readEvents(await POST(searchRequest("Next", january, id, true)));
     assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Public answer" }]);
-    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [6, 0, 6]);
+    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [5, 0, 5]);
     assert.deepEqual(spans.map(s => s.name), ["chat-summary", "chat-model", "trip-search"]);
     assert.equal(delivery.mock.callCount(), 2);
     const [summary, model, root] = spans;

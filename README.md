@@ -50,6 +50,8 @@ MemorySaver lasts for the current server process. If the process restarts or the
 
 **New chat** cancels the reply, clears the draft, messages, cards, sources and turn details, and deletes the old thread. It preserves filters, results and activity evidence. **Reset** on the search page also resets the search. If cleanup fails, the new conversation is isolated immediately. Choose **Retry cleanup** to retry only the retired IDs. Closing a tab does not delete database records. Abandoned PostgreSQL threads remain until explicitly removed. Set a retention policy before using real traveler data.
 
+The assistant can place trip cards inline by referencing exact matches from the current turn. The server supplies the card data and checks eligibility. A missing or invalid reference leaves the surrounding text in place. See [how card selection works](docs/adr/0001-stream-search-updates.md).
+
 The browser keeps display snapshots in same-tab session storage. Each request sends the new question, a conversation UUID, a continuation flag and the current search with its activity checks. The server combines the UUID with a random HttpOnly browser cookie and the deployment environment. This isolates anonymous browsers. Anyone sharing the same browser session can use the same chat. The checkpoint holds model messages, including tool calls, results and displayed departure IDs. Each main model call receives the latest saved filters, exact match count and activity checks, including changes made earlier in the same turn. Detailed tracing is independent of checkpoint storage and has its own retention policy.
 
 ### Long conversations
