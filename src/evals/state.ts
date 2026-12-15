@@ -29,17 +29,28 @@ type Turn = {
 type Trial = { id: string; strategy: Strategy; turns: Turn[] };
 
 // Use the scripted tool proposals as a perfect parser, independent of the grading labels.
-function scriptedChanges(steps: Step[], question: string) {
+function scriptedChanges(steps: Step[], question: string, activities: string[]) {
   const script = steps.find(step => step.question === question)?.script;
   const update = script?.find(call => typeof call !== "string" && call.name === "updateSearchFilters");
-  return update && typeof update !== "string" ? searchChangesSchema.parse(
-    (update.args as { changes: unknown }).changes,
-  ) : {};
+  if (!update || typeof update === "string") return {};
+  const { changes, removeActivities } = update.args as { changes?: unknown; removeActivities?: string[] };
+  const result = searchChangesSchema.parse(changes ?? {});
+  if (update.reviews || removeActivities) {
+    const active = new Set(activities);
+    for (const name of removeActivities ?? []) active.delete(name);
+    for (const { activity } of update.reviews ?? []) active.add(activity);
+    result.requiredActivities = active.size ? [...active] : null;
+  }
+  return result;
 }
 
-function simulate(steps: Step[], history: Entry[], question: string) {
-  const changes = history.map(entry => "edit" in entry ? entry.edit : scriptedChanges(steps, entry.question));
-  return Object.assign({}, ...changes, scriptedChanges(steps, question));
+function simulate(steps: Step[], history: Entry[], question: string, strategy: Strategy, current: CurrentSearch) {
+  if (strategy === "C") return scriptedChanges(steps, question, current.requiredActivities ?? []);
+  const changes: Partial<CurrentSearch> = {};
+  for (const entry of history) {
+    Object.assign(changes, "edit" in entry ? entry.edit : scriptedChanges(steps, entry.question, changes.requiredActivities ?? []));
+  }
+  return { ...changes, ...scriptedChanges(steps, question, changes.requiredActivities ?? []) };
 }
 
 const instructions = `Track trip search filters as of ${initial.referenceDate}. Return only a JSON object.
@@ -116,7 +127,7 @@ async function replayState({ id, steps }: typeof scenarios[number], strategy: St
     if (step.question) {
       const result = gateway
         ? await requestState(gateway, strategy, history, session.filters, step.question)
-        : { proposed: simulate(steps, strategy === "A" ? history : [], step.question), usage: null };
+        : { proposed: simulate(steps, history, step.question, strategy, session.filters), usage: null };
       usage = result.usage;
       status = result.status;
       const changes = searchChangesSchema.safeParse(result.proposed);

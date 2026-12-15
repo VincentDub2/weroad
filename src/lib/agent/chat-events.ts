@@ -23,7 +23,7 @@ export type FaqSource = { type: "source"; title: string; url: string };
 
 export const toolResultSchema = z.object({
   type: z.literal("tool_result"),
-  tool: z.enum(["searchFaqs", "searchTrips", "getTripDetails", "updateSearchFilters", "showTrips"]),
+  tool: z.enum(["searchFaqs", "searchTrips", "findActivityEvidence", "getTripDetails", "updateSearchFilters", "showTrips"]),
   count: z.int().nonnegative(),
   durationMs: z.number().nonnegative(),
   fields: z.array(z.enum(["query", "dates", "budget", "travelers", "mood", "ordering", "activities", "evidence"])).optional(),

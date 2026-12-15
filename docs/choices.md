@@ -22,7 +22,11 @@ The agent can explore January and February for Bali, then select the January res
 
 At this scale, [BM25](../src/lib/bm25.ts) ranks matching words in memory without a separate search service. A mood preference changes rank. For mandatory activities, the agent searches the entire catalog before applying date or price filters. That lets a higher budget reveal previously verified trips without another model call.
 
-The agent judges whether a passage supports an activity. The app checks the quote against its source and requires evidence for every activity on the same trip. A cooking show can still fool the model. Incomplete checks retain confirmed matches and display a notice.
+The [trip tools](../src/lib/agent/trip-tools.ts) separate evidence from availability. `findActivityEvidence` returns passages with references valid for one activity and one turn. The agent decides which passages support the request. A cooking show can still fool the model.
+
+Only `updateSearchFilters` saves changes. It adds or removes individual requirements and [resolves references](../src/lib/agent/activity-evidence.ts) to the original trip, source and quote. If the agent selects several passages for the same trip and activity, the application checks every reference and saves the first passage. A conflicting negative review rejects the update. Removing a requirement removes its reviews.
+
+`searchTrips` explores available departures without changing the saved search. A match needs evidence for every required activity on the same trip and enough seats on an eligible departure. Incomplete checks retain confirmed matches and display a notice. An unchecked trip stays distinct from a reviewed trip that lacks support.
 
 Across [40 offline trials](local-evaluations.md), initial queries retrieved 29 of 41 labeled passages. Scripted retries recovered all 41. For example, “snorkeling” found Thailand and “snorkelling” found Costa Rica. The sample covers a limited set of activities. Measure live reformulation and false positives before adding embeddings or fuzzy matching.
 
