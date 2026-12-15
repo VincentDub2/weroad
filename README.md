@@ -114,6 +114,8 @@ npm start
 
 Open [localhost:3000](http://localhost:3000) to inspect the production build. With credentials, `npm run test:live` asks one question about flights. Run `npm run eval:live -- bali-recovery` for the four-message conversation. Both live commands can consume gateway credits. See [evaluation instructions](docs/local-evaluations.md) for JSON reports, scoring and optional cost rates.
 
+For a traced three-conversation pilot, [run the agent and judge saved results independently](docs/local-evaluations.md#run-and-judge-the-three-conversation-pilot).
+
 ## Review the work
 
 - [Design choices and trade-offs](docs/choices.md) explain search, chat, model limits and proposed product metrics.

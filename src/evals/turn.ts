@@ -8,12 +8,15 @@ import type { ChatEvent } from "@/lib/faq/chat-events";
 import { gatewayOptions } from "@/lib/faq/gateway";
 import { fixtureArgs, simulatedGateway } from "@/lib/faq/gateway.fixture";
 import { key, type Candidate, type Outcome } from "./grade";
+import type { startTrace } from "@/lib/faq/langfuse";
 import type { Step } from "./scenarios";
 
 export type Session = Pick<Outcome, "filters" | "checks"> & { thread: ChatThread };
 export type Usage = { input: number; output: number };
 
-function scriptedModel(step: Step) {
+type Playback = Pick<Step, "question" | "script" | "interruption">;
+
+function scriptedModel(step: Playback) {
   const gateway = simulatedGateway(({ messages }, call) => {
     const reply = step.script?.[call - 1];
     if (!reply) throw new Error("End of fixture stream");
@@ -35,9 +38,16 @@ function scriptedModel(step: Step) {
   });
 }
 
-export type TrialOptions = { apiKey?: string; exportTrace?: () => void };
+export type TrialOptions = { apiKey?: string; exportTrace?: () => void; trace?: ReturnType<typeof startTrace> };
 
-export async function play(step: Step, session: Session, { apiKey, exportTrace }: TrialOptions) {
+type ToolCall = { name: string; input: unknown; output?: unknown; error?: boolean };
+
+function decode(value: unknown) {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return value; }
+}
+
+export async function play(step: Playback, session: Session, { apiKey, exportTrace, trace }: TrialOptions) {
   const events: ChatEvent[] = [];
   const explored: Departure[] = [];
   const details: Candidate[] = [];
@@ -49,6 +59,8 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
   let calls = 0;
   let responses = 0;
   let providerError = false;
+  const tools = new Map<string, ToolCall>();
+  const costs: number[] = [];
   const tokens = { input: 0, output: 0 };
   if (step.question) {
     const model = live?.model ?? scriptedModel(step);
@@ -83,10 +95,24 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
           }
         }
       },
+      handleToolStart(tool, input, runId, _parent, _tags, _metadata, name) {
+        tools.set(runId, { name: name ?? tool.id.at(-1) ?? "tool", input: decode(input) });
+      },
+      handleToolEnd(output, runId) {
+        const call = tools.get(runId);
+        if (call) call.output = decode(ToolMessage.isInstance(output) ? output.text : output);
+      },
+      handleToolError(_error, runId) {
+        const call = tools.get(runId);
+        if (call) call.error = true;
+      },
       handleLLMError() { providerError = true; },
       handleLLMEnd({ generations }) {
         const generation = generations[0]?.[0];
         if (!generation || !("message" in generation) || !AIMessage.isInstance(generation.message)) return;
+        const billing = generation.message.response_metadata.usage;
+        const cost = billing && typeof billing === "object" && "cost" in billing && billing.cost;
+        if (typeof cost === "number") costs.push(cost);
         const usage = generation.message.usage_metadata;
         if (!usage?.total_tokens) return;
         responses++;
@@ -96,10 +122,18 @@ export async function play(step: Step, session: Session, { apiKey, exportTrace }
     }];
     if (exportTrace) callbacks.push({ handleLLMEnd: exportTrace });
     if (step.interruption === "elapsed") limits.elapsedMs = 10;
-    await streamFaqTurn(step.question, {
+    const question = step.question;
+    if (trace) callbacks.push(...trace.callbacks);
+    const run = () => streamFaqTurn(question, {
       model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
-    }, event => events.push(event));
+    }, event => {
+      trace?.record(event);
+      events.push(event);
+    });
+    await (trace ? trace.run(run) : run());
   }
   for (const queries of searches.values()) if (details.length) queries.push(details);
-  return { events, searches, explored, calls, limits, providerError, usage: calls && responses === calls ? tokens : null };
+  return { events, searches, explored, calls, limits, providerError, tools: [...tools.values()],
+    costUSD: calls && costs.length === calls ? costs.reduce((a, b) => a + b, 0) : null,
+    usage: calls && responses === calls ? tokens : null };
 }

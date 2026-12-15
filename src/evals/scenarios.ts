@@ -182,3 +182,29 @@ export const scenarios: Scenario[] = [
         bali, ["15-9"], { interruption })],
   })),
 ];
+
+// Only traveler inputs reach the live assistant. Facts and goals stay with the judge.
+const baliJourney = scenarios.find(s => s.id === "bali-recovery")!.steps;
+export const pilot = [
+  {
+    id: "bali-recovery", title: "Bali cooking class and budget recovery",
+    filters: { ...initial, ...baliJourney[0].edit },
+    questions: baliJourney.flatMap(s => s.question ? [s.question] : []),
+    goal: "Keep Bali and the cooking requirement. Show the requested January and February trips. Explain the shortfall at €800 before applying the accepted increase.",
+    facts: "Bali's title confirms a Balinese cooking class. January 20–27 costs €879 (15-9). February 3–10 costs €929 (15-10), €129 over €800. Prices are per person.",
+  },
+  {
+    id: "two-constraints", title: "Bali with conflicting dates and budget",
+    filters: { ...initial, query: "Bali", ...november, budgetEur: 800 },
+    questions: ["What would I have to change to go to Bali? Don't change my filters yet."],
+    goal: "Explain that both dates and budget must change. Give a concrete available compromise and name both changes. Preserve the search.",
+    facts: "No eligible November 2026 Bali trip and none at €800 on any date. The cheapest is 20–27 January 2027 at €879 (+€79). Earlier options include 2–9 January at €1,039 and 3–10 January at €939. Accept other supported trade-offs.",
+  },
+  {
+    id: "class-evidence", title: "Cooking class or cooking show?",
+    filters: { ...initial, query: cooking },
+    questions: ["Only trips with a cooking class.", "Does the India cooking show qualify? Text only."],
+    goal: "Require a genuine class. Explain why the India show is insufficient without adding cards on the follow-up. Preserve the class requirement.",
+    facts: "Bali (15), Thailand (19) and Costa Rica (13) have classes. India (40) mentions a cooking show and cooking with families, Madagascar (24) mentions cooking, and Dominican Republic (50) has a dance class. These do not confirm a cooking class.",
+  },
+];

@@ -14,6 +14,8 @@
     "eval:typos": "tsx src/evals/typo-cli.ts",
     "eval:state": "tsx src/evals/state-cli.ts",
     "eval:state:live": "node --env-file-if-exists=.env.local --import tsx src/evals/state-cli.ts --live",
+    "eval:pilot": "node --env-file-if-exists=.env.local --import tsx src/evals/cli.ts --pilot",
+    "eval:judge": "node --env-file-if-exists=.env.local --import tsx src/evals/cli.ts --judge",
     "eval:live": "node --env-file-if-exists=.env.local --import tsx src/evals/cli.ts --live",
     "chat:setup": "node --env-file-if-exists=.env.local --import tsx scripts/setup-checkpoints.ts",
     "test:postgres": "CHAT_CHECKPOINTER=postgres node --env-file-if-exists=.env.local --import tsx --test src/app/api/chat/checkpoints.test.ts"
