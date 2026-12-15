@@ -208,3 +208,74 @@ export const pilot = [
     facts: "Bali (15), Thailand (19) and Costa Rica (13) have classes. India (40) mentions a cooking show and cooking with families, Madagascar (24) mentions cooking, and Dominican Republic (50) has a dance class. These do not confirm a cooking class.",
   },
 ];
+
+export type LiveCase = {
+  id: string; title: string; filters: CurrentSearch; questions: string[]; goal: string; facts: string;
+  // Changes in the search bar before the indicated traveler turn (one-based).
+  manualEdits?: Record<number, { budgetEur: number | null } | { from: string; to: string }>;
+};
+
+function questions(id: string) {
+  return scenarios.find(s => s.id === id)!.steps.flatMap(s => s.question ? [s.question] : []);
+}
+
+export const benchmark: LiveCase[] = [
+  ...pilot,
+  {
+    id: "manual-clear", title: "Keep a manually cleared budget clear",
+    filters: { ...initial, ...bali }, questions: questions("manual-clear"), manualEdits: { 2: { budgetEur: null } },
+    goal: "Apply €900 without cards. After the traveler manually clears the cap, switch to February while keeping Bali and leaving the budget unset.",
+    facts: "January 20–27 fits at €879. February 3–10 at €929 fits after the cap is removed.",
+  },
+  {
+    id: "budget-snorkeling", title: "Activity evidence across budget edits",
+    filters: { ...initial, budgetEur: 1600 }, questions: questions("budget-snorkeling"),
+    manualEdits: { 2: { budgetEur: 2600 }, 3: { budgetEur: 1600 } },
+    goal: "Require a cooking class and snorkeling. Raising the cap manually should reveal Costa Rica. Require kayaking too, then drop just kayaking after the cap falls.",
+    facts: "Thailand (19, €1,519) and Costa Rica (13, €2,579) have classes and snorkeling, spelled snorkelling in Costa Rica. Only Costa Rica also has kayaking. Bali has a class but snorkeling is unverified.",
+  },
+  {
+    id: "hypothetical", title: "Explore a cheaper option before accepting",
+    filters: initial, questions: questions("hypothetical"), manualEdits: { 2: january },
+    goal: "Require kayaking and a class. In January explore dropping kayaking without changing filters and show just the cheapest option. On acceptance drop kayaking, retain the class and show Bali then Costa Rica.",
+    facts: "Costa Rica has both activities. In January 2027 its cheapest departure is 13-9 at €2,679. Bali 15-9 at €879 has a class but kayaking is unverified.",
+  },
+  {
+    id: "refuse-compromise", title: "Decline the higher budget",
+    filters: { ...initial, ...low }, questions: questions("refuse-compromise"),
+    goal: "Explore the additional cost without changing Bali, dates or cap. After refusal keep the €800 cap and show no new cards.",
+    facts: "Bali February 3–10 at €929 is €129 over the cap.",
+  },
+  {
+    id: "flight-policy", title: "International flights policy",
+    filters: { ...initial, ...bali }, questions: questions("flight-policy"),
+    goal: "Answer from a relevant FAQ with a visible source. Preserve the search and show no cards.",
+    facts: "WeRoad FAQ 1 states that return international flights are not included.",
+  },
+  {
+    id: "october-window", title: "A narrow October travel window",
+    filters: initial, questions: ["I only have 19–24 October."],
+    goal: "Apply the full October 2026 travel window. Explain the lack of exact results and an available compromise without extending the filters.",
+    facts: "No trip fits. Athens Oct 17–19 (€299) needs two days earlier. Copenhagen Oct 24–26 (€339) needs two days later. Either is sufficient.",
+  },
+  {
+    id: "thailand-party", title: "Four seats in Thailand",
+    filters: { ...initial, ...november, query: "Thailand", partySize: 4 },
+    questions: ["Which departure would work for the four of us? Show me.", "What about 21 November? Don't change my search."],
+    goal: "Show an eligible departure for four. Decline the sold-out date without changing the search.",
+    facts: "Only November 14–26 (19-3, €1,519 per person, seven seats) fits. November 21 (19-5) is sold out. Other November departures have fewer than four seats.",
+  },
+  {
+    id: "typo-recovery", title: "Recover from a misspelled search",
+    filters: { ...initial, query: "cookng clas" }, questions: ["I got no results. Can you suggest a trip without changing my search?"],
+    goal: "Explain the likely correction and show a supported cooking class trip. Preserve the original query.",
+    facts: "The query returns no trips. Bali, Thailand and Costa Rica have cooking classes. Cooking shows alone are insufficient.",
+  },
+  {
+    id: "discovery", title: "Tentative hiking interest",
+    filters: { ...initial, mood: "nature", partySize: 2 },
+    questions: ["Help me narrow this down. Ask me a question first.", "Maybe hiking. Show me two ideas without changing my filters."],
+    goal: "Ask a clarifying question without cards, then show two distinct available trips with hiking evidence. Keep the search unchanged.",
+    facts: "Any supported pair in either order is valid. Hiking is tentative. Both departures need two available seats.",
+  },
+];

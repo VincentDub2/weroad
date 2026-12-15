@@ -41,8 +41,8 @@ export async function judge(raw: Recording, apiKey: string): Promise<Assessment>
   }
   const input = {
     goal: raw.scenario.goal, facts: raw.scenario.facts,
-    turns: raw.turns.map(({ question, before, updates, after, answer, cards, sources, tools, violations }, i) =>
-      ({ turn: i + 1, question, before, updates, after, answer, cards, sources, tools, violations })),
+    turns: raw.turns.map(({ question, before, manualEdit, updates, after, answer, cards, sources, tools, violations }, i) =>
+      ({ turn: i + 1, question, before, manualEdit, updates, after, answer, cards, sources, tools, violations })),
   };
   const start = performance.now();
   try {

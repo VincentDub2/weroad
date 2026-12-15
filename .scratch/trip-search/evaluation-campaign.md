@@ -1,6 +1,6 @@
 # WeRoad agent evaluation plan
 
-15 December 2026 · [Ticket 23](issues/23-evaluation-coverage.md) · Pilot complete · [Review notes](issues/23-evaluation-coverage.md#comments) · Full run pending review
+15 December 2026 · [Ticket 23](issues/23-evaluation-coverage.md) · Pilot complete · [Review notes](issues/23-evaluation-coverage.md#comments) · [Full baseline results](issues/26-live-benchmark.md#comments)
 
 Find the first traveler-facing failures worth fixing before the [reviewer deployment](issues/11-deploy-demo.md). Keep the trip assistant, prompt and tools unchanged during the baseline. Use the existing offline suite for regression tests.
 

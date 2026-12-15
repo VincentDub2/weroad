@@ -15,7 +15,20 @@ npm run eval:judge -- baseline
 - **Judging** needs only the gateway key and saved run. Set `EVAL_JUDGE_MODEL` to a gateway model that accepts structured JSON schema output. The default is `openai/gpt-6-luna`. Repeating the second command creates a new timestamped folder with one model call per complete conversation. It never runs the trip assistant. Interrupted attempts stay visible and judge failures are reported without automatic retries.
 - **Storage** is local under `eval-results/baseline/`. The execution creates `run.json` and one raw JSON file per case. Each `judge-*/` directory contains the judge decisions, conversation reports and `summary.md`. A run name cannot overwrite an existing directory. Treat reports as private. They include travel questions, tool data and links to private traces.
 
-The [pilot](../.scratch/trip-search/evaluation-campaign.md) scores outcomes independently of the scripted regression suite. It checks structured departures in applied updates and cards against the export. The judge considers free text, compromises, evidence quality and presentation. A verified inventory violation overrides a positive judge verdict. Inspect the conversation and tool evidence before acting on the scores.
+The [evaluation campaign](../.scratch/trip-search/evaluation-campaign.md) scores outcomes independently of the scripted regression suite. It checks structured departures in applied updates and cards against the export. The judge considers free text, compromises, evidence quality and presentation. A verified inventory violation overrides a positive judge verdict. Inspect the conversation and tool evidence before acting on the scores.
+
+## Run the full benchmark
+
+Choose a fresh name. The benchmark repeats the three pilot conversations and adds nine cases, for up to 24 traveler turns and 12 judge calls. Each conversation starts independently. A turn that hits an execution limit ends that conversation. The recorder saves the partial attempt and continues with the next case.
+
+```sh
+LANGFUSE_CAPTURE_CONTENT=true npm run eval:benchmark -- full-baseline
+npm run eval:judge -- full-baseline
+```
+
+The [live scenarios](../src/evals/scenarios.ts) include manual edits before selected turns. The recorder applies these edits locally and records the featured departure IDs before sending the next question. A null budget means the traveler cleared the cap. The assistant sees the resulting search, while the judge also sees the edit and the catalog reference.
+
+Check the summary and each report under `eval-results/full-baseline/judge-*/`. When the recorder exits with an interruption, check that every case listed in `run.json` has a raw file and run the judge command anyway. Skipped judgments stay visible. A total marked unknown means some usage was unavailable. Compare runs using the prompt, catalog and dataset revisions in `run.json`. Both execution paths hash the static system prompt separately from the per-turn search and activity data.
 
 ## Run offline
 

@@ -3,23 +3,32 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { applySearchUpdate, freshSession } from "@/app/catalog/search-session";
+import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
 import { trips } from "@/app/catalog/sample-catalog";
 import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
 import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
 import { systemPrompt } from "@/lib/agent/prompt";
-import { pilot } from "./scenarios";
+import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
+import { createTripSearch } from "@/app/catalog/current-search";
+import type { LiveCase } from "./scenarios";
 import { checkInventory } from "./grade";
 import { play } from "./turn";
 
-type Case = typeof pilot[number];
+const search = createTripSearch(trips);
 export type Recording = Awaited<ReturnType<typeof recordConversation>>;
 
-export async function recordConversation(scenario: Case, apiKey: string, config: NonNullable<ReturnType<typeof langfuseConfig>>) {
+export async function recordConversation(scenario: LiveCase, apiKey: string, config: NonNullable<ReturnType<typeof langfuseConfig>>) {
   const thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
   let session = freshSession(scenario.filters);
   const turns = [];
-  for (const question of scenario.questions) {
+  for (const [index, question] of scenario.questions.entries()) {
+    const change = scenario.manualEdits?.[index + 1];
+    let manualEdit: { change: NonNullable<typeof change>; featured: string[] } | undefined;
+    if (change) {
+      session = editSearch(session, "budgetEur" in change ? { budgetEur: change.budgetEur ?? undefined } : change);
+      const results = searchWithActivityChecks(search, session.filters, session.activityChecks);
+      manualEdit = { change, featured: results.map(t => t.featuredDeparture.id) };
+    }
     const before = session.filters;
     const trace = startTrace(config, thread.id, { question, currentSearch: before });
     const start = performance.now();
@@ -51,7 +60,7 @@ export async function recordConversation(scenario: Case, apiKey: string, config:
     }
     const interruption = events.find(e => e.type === "interrupted");
     turns.push({
-      question, before, updates, after: session.filters,
+      question, before, ...(manualEdit && { manualEdit }), updates, after: session.filters,
       answer: events.filter(e => e.type === "text_delta").map(e => e.text).join(""),
       cards: events.filter(e => e.type === "trips_shown").map(e => e.recommendations),
       sources: events.filter(e => e.type === "source"), tools,
@@ -73,11 +82,11 @@ export async function save(file: string, value: unknown) {
     { flag: "wx", mode: 0o600 });
 }
 
-export async function runPilot(dir: string) {
+export async function runBenchmark(dir: string, cases: LiveCase[]) {
   const apiKey = gatewayKey();
   const config = langfuseConfig();
   if (!apiKey || !config?.capture || !config.project) {
-    throw new Error("Pilot requires a gateway key, Langfuse project and synthetic content capture.");
+    throw new Error("Benchmark requires a gateway key, Langfuse project and synthetic content capture.");
   }
   const { model, limits, summaryTokens } = gatewayOptions(apiKey);
   await mkdir("eval-results", { recursive: true, mode: 0o700 });
@@ -85,11 +94,11 @@ export async function runPilot(dir: string) {
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
   await save(join(dir, "run.json"), {
     started: new Date().toISOString(), commit: git("rev-parse", "HEAD"),
-    dirty: !!git("status", "--porcelain", "--", "src"), dataset: revision(pilot), catalog: revision(trips),
+    dirty: !!git("status", "--porcelain", "--", "src"), dataset: revision(cases), catalog: revision(trips),
     prompt: revision(systemPrompt), model: model.model, limits, summaryTokens,
-    cases: pilot.map(s => s.id),
+    cases: cases.map(s => s.id),
   });
-  for (const scenario of pilot) {
+  for (const scenario of cases) {
     const raw = await recordConversation(scenario, apiKey, config);
     await save(join(dir, scenario.id + ".json"), raw);
     console.log("Saved", scenario.id, raw.turns.length, "turns");
