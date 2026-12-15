@@ -3,6 +3,7 @@ import { activityChecksSchema, keepActivityChecks } from "@/app/catalog/activity
 import { validateActivityEvidence } from "@/lib/agent/activity-evidence";
 import { streamAgentTurn } from "@/lib/agent/agent";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/agent/chat-events";
+import { chatModelSchema } from "@/lib/agent/chat-model";
 import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
 import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
 import { currentSearchSchema } from "@/lib/agent/search-context";
@@ -40,7 +41,14 @@ export async function POST(request: Request) {
   const key = gatewayKey();
   if (!key) return Response.json({ message: missingKeyMessage }, { status: 503 });
 
-  const body: { sessionId?: unknown; question?: unknown; currentSearch?: unknown; continuation?: unknown; activityChecks?: unknown } | null = await request.json().catch(() => null);
+  const body: {
+    sessionId?: unknown;
+    question?: unknown;
+    currentSearch?: unknown;
+    continuation?: unknown;
+    model?: unknown;
+    activityChecks?: unknown;
+  } | null = await request.json().catch(() => null);
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question || question.length > maxQuestionLength) {
     return Response.json(
@@ -48,6 +56,9 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const model = chatModelSchema.safeParse(body?.model);
+  if (!model.success) return Response.json({ message: "Invalid chat model." }, { status: 400 });
 
   const currentSearch = currentSearchSchema.safeParse(body?.currentSearch);
   const activityChecks = activityChecksSchema.default([]).safeParse(body?.activityChecks);
@@ -60,11 +71,11 @@ export async function POST(request: Request) {
   const signal = AbortSignal.any([request.signal, client.signal]);
   const encoder = new TextEncoder();
   const config = langfuseConfig();
-  const gateway = gatewayOptions(key, { streamUsage: Boolean(config) });
+  const gateway = gatewayOptions(key, { streamUsage: Boolean(config), model: model.data });
   const context = await openThread(request, body?.sessionId ?? crypto.randomUUID(), gateway.limits.elapsedMs, body?.continuation === true);
   if (context instanceof Response) return context;
   const { thread, sessionId, headers, release } = context;
-  const trace = config && startTrace(config, sessionId, { question, currentSearch: currentSearch.data });
+  const trace = config && startTrace(config, sessionId, { question, currentSearch: currentSearch.data }, model.data);
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let terminal: ChatEvent | undefined;

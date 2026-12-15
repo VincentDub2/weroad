@@ -82,14 +82,41 @@ const february = { from: "2027-02-01", to: "2027-02-28" };
 
 function searchRequest(
   question: string, currentSearch: CurrentSearch = january,
-  sessionId?: string, continuation = false,
+  sessionId?: string, continuation = false, model?: unknown,
 ) {
   return new Request("http://localhost/api/chat", {
     method: "POST",
     headers: { cookie: "weroad_owner=" + "a".repeat(64) },
-    body: JSON.stringify({ question, currentSearch, sessionId, continuation }),
+    body: JSON.stringify({ question, currentSearch, sessionId, continuation, model }),
   });
 }
+
+test("chat model defaults to Max and rejects invalid choices without changing the thread", async t => {
+  configureGateway(t, "fixture");
+  process.env.AI_GATEWAY_MODEL = "evaluation-only";
+  const id = crypto.randomUUID();
+  const gateway = simulatedGateway(() => [{ role: "assistant", content: "Remembered." }]);
+  const requests: { model: string; messages: unknown[] }[] = [];
+  t.mock.method(globalThis, "fetch", (input: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return gateway.fetch(input, init);
+  });
+  await readEvents(await POST(searchRequest("First trip", january, id)));
+  assert.equal(requests[0].model, "alibaba/qwen4-max");
+  for (const invalid of ["unknown", "evaluation-only", "", null, 1, {}, ["alibaba/qwen4-max"]]) {
+    const response = await POST(searchRequest("Invalid turn", january, id, true, invalid));
+    assert.equal(response.status, 400);
+  }
+  assert.equal(requests.length, 1);
+  for (const choice of ["alibaba/qwen4-35b-a3b", "alibaba/qwen4-max"]) {
+    const events = await readEvents(await POST(searchRequest("Next trip", january, id, true, choice)));
+    assert.equal(events.at(-1)?.type, "done");
+    const request = requests.at(-1)!;
+    assert.equal(request.model, choice);
+    assert.match(JSON.stringify(request.messages), /First trip/);
+    assert.doesNotMatch(JSON.stringify(request.messages), /Invalid turn/);
+  }
+});
 
 function tripCall(name: string, args: object | string, index = 0) {
   return {
@@ -680,7 +707,7 @@ test("a rejected tool explains its own failure even if the agent recovers", asyn
 
 test("a private turn links to its trace with model usage and timed tools only", async t => {
   configureGateway(t, "gateway-fixture");
-  Object.assign(process.env, langfuse, { AI_GATEWAY_MODEL: "demo-model" });
+  Object.assign(process.env, langfuse);
   const sessionId = crypto.randomUUID();
   const gateway = simulatedGateway((_, call) => call === 1
     ? [{ role: "assistant", tool_calls: [faqCall("Are flights included?")] }]
@@ -716,7 +743,7 @@ test("a private turn links to its trace with model usage and timed tools only", 
     }
     if (span === first || span === last) {
       assert.equal(attrs["langfuse.observation.type"], "generation");
-      assert.equal(attrs["langfuse.observation.model.name"], "demo-model");
+      assert.equal(attrs["langfuse.observation.model.name"], "alibaba/qwen4-max");
       assert.deepEqual(JSON.parse(attrs["langfuse.observation.usage_details"]), { input: 40, output: 10, total: 50 });
       assert.deepEqual(JSON.parse(attrs["langfuse.observation.cost_details"]), { total: 0.001 });
     }
@@ -972,7 +999,7 @@ for (const capture of [false, true]) {
       "Private summary traveler@example.org",
       "Public answer",
     ][call - 1] }]);
-    const requests: { tools?: unknown[] }[] = [];
+    const requests: { tools?: unknown[]; model: string }[] = [];
     t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
       requests.push(JSON.parse(String(init.body)));
       const response = await gateway.fetch(input, init);
@@ -981,14 +1008,21 @@ for (const capture of [false, true]) {
       return new Response(body, { headers: response.headers });
     });
     await readEvents(await POST(searchRequest("Original", january, id)));
+    assert.equal(JSON.parse(String(spans.at(-1)?.attributes["langfuse.trace.metadata.model"])), "alibaba/qwen4-max");
+    assert.equal(spans.at(-1)?.attributes["session.id"], id);
     spans.length = 0;
-    const events = await readEvents(await POST(searchRequest("Next", january, id, true)));
+    const selected = "alibaba/qwen4-35b-a3b";
+    const events = await readEvents(await POST(searchRequest("Next", january, id, true, selected)));
+    assert.deepEqual(requests.map(r => r.model), ["alibaba/qwen4-max", selected, selected]);
     assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Public answer" }]);
     assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [5, 0, 5]);
     assert.deepEqual(spans.map(s => s.name), ["chat-summary", "chat-model", "trip-search"]);
     assert.equal(delivery.mock.callCount(), 2);
     const [summary, model, root] = spans;
+    assert.equal(JSON.parse(String(root.attributes["langfuse.trace.metadata.model"])), selected);
+    assert.equal(root.attributes["session.id"], id);
     for (const span of [summary, model]) {
+      assert.equal(span.attributes["langfuse.observation.model.name"], selected);
       assert.equal(span.spanContext().traceId, root.spanContext().traceId);
       assert.equal(span.parentSpanContext?.spanId, root.spanContext().spanId);
       assert.equal(span.attributes["session.id"], id);

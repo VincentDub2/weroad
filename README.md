@@ -21,11 +21,13 @@ Create an untracked `.env.local` at the repository root. Replace the placeholder
 AI_GATEWAY_API_KEY=your_gateway_key_here
 ```
 
+Chat starts with **Qwen4 Max**. Choose **Qwen4 35B A3B** in the chat header to use it for the next message in the same conversation. You can switch back between replies. The selection survives a return to search and a same-tab refresh. **New chat** and **Reset** start with Max.
+
 Chat sends questions, conversation history and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/agent/gateway.ts) accepts these optional overrides.
 
 | Setting | Default |
 | --- | --- |
-| `AI_GATEWAY_MODEL` | `alibaba/qwen4-35b-a3b` |
+| `AI_GATEWAY_MODEL` (live evaluations only) | `alibaba/qwen4-35b-a3b` |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
 | `CHAT_MAX_MODEL_CALLS` | 10 logical generations per message |
 | `CHAT_MAX_TOOL_CALLS` | 20 per message |
@@ -84,7 +86,7 @@ LANGFUSE_PROJECT_ID=your_project_id
 
 Use the base URL for your region or self-hosted instance. Tracing requires both keys and the base URL. Use HTTPS except for local testing on loopback. The optional project ID is the segment after `/project/` in your Langfuse URL. With HTTPS and this ID, **Developer panel → Open trace** links to the [private trace](https://langfuse.com/docs/observability/features/url). A link can appear before delivery succeeds. If the service is unavailable, the link may have no data.
 
-Each conversation has a random session ID that survives refresh and changes on New chat or Reset. The [Langfuse integration for LangChain](https://langfuse.com/integrations/frameworks/langchain) records one trace per turn. By default the server sends timing, outcome, tool names, result counts, error summaries, model identity and available usage and cost data.
+Each conversation has a random session ID that survives refresh and changes on New chat or Reset. The [Langfuse integration for LangChain](https://langfuse.com/integrations/frameworks/langchain) records one trace per turn. For chat, the root metadata field `model` identifies the selected gateway model even when content capture is off. By default the server sends timing, outcome, tool names, result counts, error summaries, model identity and available usage and cost data.
 
 For **test conversations**, set `LANGFUSE_CAPTURE_CONTENT=true` on the server and restart Next.js. In a new trace, select any **chat-model** generation and open **Raw → Input**. Inspect `messages` for the system prompt, search context, history and earlier tool exchanges. Expand `tools` for every available description and parameter schema, including unused tools. The **Messages** tab shows the conversation and executed tools. The **trip-search** root shows the original search, answer and displayed departures.
 

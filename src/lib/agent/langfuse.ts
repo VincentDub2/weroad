@@ -12,6 +12,7 @@ import { NodeTracerProvider, type ReadableSpan } from "@opentelemetry/sdk-trace-
 import { z } from "zod";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { ChatEvent, Recommendations, ToolResult } from "./chat-events";
+import type { ChatModel } from "./chat-model";
 
 const pricing = z.object({ cost: z.number().nonnegative() });
 
@@ -134,6 +135,7 @@ class ChatSpanProcessor extends LangfuseSpanProcessor {
     const status = prefix + "status_message";
     // Graph metadata can include arbitrary state. Never export it implicitly.
     for (const key of Object.keys(attrs)) {
+      if (!span.parentSpanContext && key === "langfuse.trace.metadata.model") continue;
       if (key.startsWith(prefix + "metadata") || key.startsWith("langfuse.trace.metadata")) delete attrs[key];
     }
     if (type === "generation") {
@@ -183,14 +185,16 @@ export function startTrace(
   config: Config,
   session: unknown,
   input: { question: string; currentSearch?: CurrentSearch },
+  model?: ChatModel,
 ) {
   const { base, project, capture } = config;
   const sessionId = z.uuidv4().safeParse(session).data ?? randomUUID();
   const exporter = tracing(config);
   const handler = new TurnCallbacks(capture);
   const scope = ROOT_CONTEXT.setValue(turnKey, handler);
-  const root = context.with(scope, () => propagateAttributes({ sessionId, traceName: "trip-search" },
-    () => startObservation("trip-search", { input: capture ? input : undefined }, { asType: "agent" })));
+  const root = context.with(scope, () => propagateAttributes({
+    sessionId, traceName: "trip-search", metadata: model ? { model } : undefined,
+  }, () => startObservation("trip-search", { input: capture ? input : undefined }, { asType: "agent" })));
   const url = project ? `${base}/project/${project}/traces/${root.traceId}` : undefined;
   let outcome = "cancelled";
   let turnError: string | undefined;

@@ -5,8 +5,10 @@ import { AlertDialog } from "radix-ui";
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { answerParts, maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
+import { chatModels } from "@/lib/agent/chat-model";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { SearchSession } from "@/app/catalog/use-search-session";
@@ -117,13 +119,13 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
     followReply.current = true;
     const turn = start(question.trim());
     if (!turn) return;
-    const { controller, sessionId, currentSearch, continuation, activityChecks } = turn;
+    const { controller, sessionId, model, currentSearch, continuation, activityChecks } = turn;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, question: question.trim(), currentSearch, continuation, activityChecks }),
+        body: JSON.stringify({ sessionId, model, question: question.trim(), currentSearch, continuation, activityChecks }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -196,16 +198,30 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
                 requestAnimationFrame(() => trigger.current?.focus());
               }}
             >
-              <ArrowLeft aria-hidden="true" /> Back to search
+              <ArrowLeft aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Back to search</span>
             </Button>
-            <h1 id="trip-chat-title" className="sr-only text-base font-bold tracking-tight sm:not-sr-only">
-              <span className="text-[#b91f38]">WeRoad</span> trip assistant
-            </h1>
+            <div className="flex items-center gap-3">
+              <h1 id="trip-chat-title" className="sr-only text-base font-bold tracking-tight md:not-sr-only">
+                <span className="text-[#b91f38]">WeRoad</span> trip assistant
+              </h1>
+              <Select value={chat.session.model} onValueChange={chat.setModel} disabled={pending}>
+                <SelectTrigger aria-label="Chat model" className="cursor-pointer rounded-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectGroup>
+                    {chatModels.map(({ id, label }) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
             <AlertDialog.Root>
               <AlertDialog.Trigger asChild>
                 <Button type="button" variant="outline" className="cursor-pointer rounded-full"
                   disabled={!turns.length && !draft}>
-                  <SquarePen aria-hidden="true" /> New chat
+                  <SquarePen aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">New chat</span>
                 </Button>
               </AlertDialog.Trigger>
               <AlertDialog.Portal>
