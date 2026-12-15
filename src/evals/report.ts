@@ -27,7 +27,7 @@ function toolLine(tool: Turn["tools"][number]) {
     cards?: { departureId: string }[]; results?: { featuredDeparture: { id: string } }[];
     alternatives?: { departure: { id: string }; gapEur?: number }[];
   } | undefined;
-  const args = JSON.stringify(input?.changes ?? input?.tripIds ?? input);
+  const args = JSON.stringify(input?.tripIds ?? input);
   const detail = tool.error ? "tool error" : output?.error ?? output?.cards?.map(c => c.departureId).join(", ")
     ?? (output?.candidates ? output.candidates.length + " candidates"
       : output?.departures ? output.departures.length + " eligible departures"

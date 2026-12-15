@@ -67,6 +67,7 @@ const toolLabels = {
   searchFaqs: { action: "Read only", unit: "article" },
   getTripDetails: { action: "Read only", unit: "departure" },
   showTrips: { action: "Shown", unit: "trip" },
+  findActivityEvidence: { action: "Read only", unit: "candidate" },
   searchTrips: { action: "Explored", unit: "trip" },
   updateSearchFilters: { action: "Applied", unit: "trip" },
 } satisfies Record<ToolResult["tool"], { action: string; unit: string }>;

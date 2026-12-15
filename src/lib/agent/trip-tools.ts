@@ -5,10 +5,10 @@ import { browseTrips, resolveDates, type Exclusions } from "@/app/catalog/browse
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
 import {
-  activityChecksIncomplete, activityReviewsSchema, activityKey, activityNameSchema,
+  activityChecksIncomplete, activityNameSchema,
   keepActivityChecks, searchWithActivityChecks, type ActivityChecks,
 } from "@/app/catalog/activity-checks";
-import { findActivityCandidates, mergeActivityChecks, validateActivityEvidence } from "./activity-evidence";
+import { activityAdditionSchema, activityEvidenceForTurn, mergeActivityChecks } from "./activity-evidence";
 import { timeTool, type EmitChatEvent, type Recommendations, type ToolResult } from "./chat-events";
 import { applySearchChanges, searchChangesSchema } from "./search-context";
 
@@ -43,10 +43,9 @@ export function tripTools(
 ) {
   let current = initialSearch;
   let checks = keepActivityChecks(current.requiredActivities, initialChecks);
-  const retrievedByActivity = new Map<string, Set<number>>();
+  const activities = activityEvidenceForTurn();
   const resultSets = new Map<string, Recommendations>();
   let presented = false;
-  const inspectedTrips = new Set<number>();
   const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
 
   function runSearch(filters: CurrentSearch, reviewed = false) {
@@ -69,20 +68,22 @@ export function tripTools(
     };
   }
 
+  const evidence = tool(
+    ({ activity, query }) => {
+      const { report } = timeTool("findActivityEvidence", emit);
+      const candidates = activities.find(activity, query);
+      return report(candidates.length, { activity, catalogSize: trips.length, candidates }, { candidates: true });
+    },
+    {
+      name: "findActivityEvidence",
+      description: "Find passages for one mandatory activity across the entire catalog. Optionally vary query while keeping the activity name. Select directly supporting refs for updateSearchFilters. These candidates are not available trip results or cards.",
+      schema: z.strictObject({ activity: activityNameSchema, query: z.string().trim().min(1).max(1000).optional() }),
+    },
+  );
+
   const explore = tool(
-    (input) => {
-      const { activitySearch, ...changes } = input;
+    (changes) => {
       const { report, reject } = timeTool("searchTrips", emit);
-      if (activitySearch) {
-        if (Object.keys(changes).length) return reject("Search for activity evidence without trip filters.");
-        const { activity, query } = activitySearch;
-        const key = activityKey(activity);
-        const candidates = findActivityCandidates(query);
-        const retrieved = retrievedByActivity.get(key) ?? new Set<number>();
-        for (const { tripId } of candidates) retrieved.add(tripId);
-        retrievedByActivity.set(key, retrieved);
-        return report(candidates.length, { activity, catalogSize: trips.length, candidates }, { candidates: true });
-      }
       const proposed = applySearchChanges(current, changes);
       if (!proposed) return reject("Use valid dates and a valid range.");
       if (proposed.partySize < current.partySize) {
@@ -93,13 +94,8 @@ export function tripTools(
     },
     {
       name: "searchTrips",
-      description: "Explore up to three top-ranked trips. Results are private until you call showTrips with the returned resultSetId and your chosen tripIds. Uses the current search plus optional hypothetical changes. Pass {} to explore the current search. For activity evidence, pass activitySearch with one activity label and a BM25 query. It searches the entire catalog independently of other constraints. Reformulate to check variants. This never updates the traveler's search. Null temporarily clears an optional filter. Use YYYY-MM-DD or a relative month preset, not both.",
-      schema: searchChangesSchema.extend({
-      activitySearch: z.strictObject({
-        activity: activityNameSchema,
-        query: z.string().trim().min(1).max(1000),
-      }).optional(),
-    }),
+      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Pass the returned resultSetId and selected tripIds to showTrips to display cards from the top three results. Never changes the saved search.",
+      schema: searchChangesSchema,
     },
   );
 
@@ -109,7 +105,6 @@ export function tripTools(
       const { report, reject } = timeTool("getTripDetails", emit);
       const trip = trips.find(({ id }) => id === tripId);
       if (!trip) return reject("Unknown trip ID.");
-      inspectedTrips.add(tripId);
       const { id, title, shortDescription, description, itinerary, url } = trip;
       const [available] = browseTrips([trip], current);
       const departures = available?.departures ?? [];
@@ -117,29 +112,26 @@ export function tripTools(
     },
     {
       name: "getTripDetails",
-      description: "Look up source itinerary evidence and all eligible departures for a trip ID returned by searchTrips or updateSearchFilters. Departures respect the current search dates, budget and party size.",
+      description: "Look up source itinerary evidence and all eligible departures for a trip ID returned by searchTrips, findActivityEvidence or updateSearchFilters. Departures respect the current search dates, budget and party size.",
       schema: z.strictObject({ tripId: z.number().int().positive() }),
     },
   );
 
   const update = tool(
-    (input) => {
-      const { changes, activityChecks = [] } = input;
+    ({ changes = {}, addActivities = [], removeActivities = [] }) => {
       const { report, reject } = timeTool("updateSearchFilters", emit);
-      const filters = applySearchChanges(current, changes);
-      if (!filters || (!Object.keys(changes).length && !activityChecks.length)) {
-        return reject("Provide at least one valid filter change. The current search is unchanged.");
+      if (!Object.keys(changes).length && !addActivities.length && !removeActivities.length) {
+        return reject("Supply changes, addActivities or removeActivities. Use searchTrips to explore without changing filters.");
       }
-      const activeReviews = activityChecks.filter(({ activity }) => filters.requiredActivities?.some(name => activityKey(name) === activityKey(activity)));
-      const reviewed = activeReviews.every(({ activity, reviews }) => reviews.every(({ tripId }) =>
-        inspectedTrips.has(tripId) || retrievedByActivity.get(activityKey(activity))?.has(tripId),
-      ));
-      if (activeReviews.length !== activityChecks.length || !reviewed || !validateActivityEvidence(activeReviews)) {
-        return reject("Review a retrieved candidate or its trip details and quote its catalog source for an active requirement. The current search is unchanged.");
-      }
+      const resolved = activities.resolve(current.requiredActivities ?? [], addActivities, removeActivities);
+      if (resolved.error !== undefined) return reject(resolved.error);
+      const filters = applySearchChanges(current, addActivities.length || removeActivities.length
+        ? { ...changes, requiredActivities: resolved.names.length ? resolved.names : null }
+        : changes);
+      if (!filters) return reject("Check the date range and use either relative dates or explicit dates.");
       signal.throwIfAborted();
-      checks = mergeActivityChecks(filters.requiredActivities ?? [], checks, activeReviews, retrievedByActivity);
-      const { results, inspection, output } = runSearch(filters, activeReviews.length > 0);
+      checks = mergeActivityChecks(filters.requiredActivities ?? [], checks, resolved.incoming, activities.retrieved);
+      const { results, inspection, output } = runSearch(filters, resolved.incoming.some(a => a.reviews.length > 0));
       signal.throwIfAborted();
       current = filters;
       emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
@@ -147,8 +139,12 @@ export function tripTools(
     },
     {
       name: "updateSearchFilters",
-      description: "Change the current search only when the latest traveler message explicitly requests it. Supply only changed fields. Omitted filters survive, and null explicitly clears an optional filter. Use YYYY-MM-DD or a relative month preset, not both. For replacing a month, supply both start (from) and end (to). Dates are inclusive. To add or remove a mandatory activity, pass the desired full list in changes.requiredActivities. Send activityChecks with activity, reviews of trip IDs already retrieved for that activity (or inspected in getTripDetails), and verbatim evidence {source, text}, or null when reviewed without support. Set retrievalComplete:true after checking query variants for that activity. Use changes:{} to publish further reviews of active requirements.",
-      schema: z.strictObject({ changes: searchChangesSchema, activityChecks: activityReviewsSchema.optional() }),
+      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements.",
+      schema: z.strictObject({
+        changes: searchChangesSchema.omit({ requiredActivities: true }).optional(),
+        addActivities: z.array(activityAdditionSchema).max(10).optional(),
+        removeActivities: z.array(activityNameSchema).max(10).optional(),
+      }),
     },
   );
 
@@ -182,5 +178,5 @@ export function tripTools(
     },
   );
 
-  return { tools: [explore, details, update, show], dates: resolveDates(initialSearch) };
+  return { tools: [explore, evidence, details, update, show], dates: resolveDates(initialSearch) };
 }

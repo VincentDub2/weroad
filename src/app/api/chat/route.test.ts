@@ -469,7 +469,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
   assert.deepEqual(spans.map(span => span.type), ["agent", "generation", "tool", "generation", "tool", "generation"]);
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[0].tools.map(tool => tool.function.name).sort(),
-    ["getTripDetails", "searchFaqs", "searchTrips", "showTrips", "updateSearchFilters"]);
+    ["findActivityEvidence", "getTripDetails", "searchFaqs", "searchTrips", "showTrips", "updateSearchFilters"]);
   for (const [index, request] of requests.entries()) {
     const input = JSON.parse(spans[1 + 2 * index].input);
     assert.deepEqual(input.tools, request.tools);
@@ -910,7 +910,7 @@ for (const capture of [false, true]) {
     spans.length = 0;
     const events = await readEvents(await POST(searchRequest("Next", january, id, true)));
     assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Public answer" }]);
-    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [5, 0, 5]);
+    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [6, 0, 6]);
     assert.deepEqual(spans.map(s => s.name), ["chat-summary", "chat-model", "trip-search"]);
     assert.equal(delivery.mock.callCount(), 2);
     const [summary, model, root] = spans;

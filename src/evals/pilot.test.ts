@@ -68,7 +68,9 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
   const scenario = pilot[1];
   const raw = { scenario, sessionId: crypto.randomUUID(), turns: [{
     before: scenario.filters, after: scenario.filters, question: scenario.questions[0], answer: "A saved response",
-    tools: [], toolResults: [], sources: [], updates: [], cards: [], violations: [] as string[],
+    tools: [{ name: "updateSearchFilters", input: {
+      changes: { budgetEur: 1600 }, addActivities: [{ activity: "cooking class", evidenceIds: ["p1"] }],
+    } }], toolResults: [], sources: [], updates: [], cards: [], violations: [] as string[],
     exportFailed: false, traceId: "private-trace", traceUrl: "https://fixture.invalid/private-trace",
     ms: 10, calls: 1, costUSD: null, usage: null, interruption: undefined,
   }] };
@@ -80,6 +82,7 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
     assert.equal(verdict(raw, result), "PASS");
     assert.equal(result.costUSD, 0.0001);
     assert.match(conversationReport(raw, result), /private-trace/);
+    assert.match(conversationReport(raw, result), /budgetEur.*addActivities.*p1/);
     assert.equal(JSON.stringify(raw), saved);
     const bad = structuredClone(raw);
     bad.turns[0].violations.push("Sold out");

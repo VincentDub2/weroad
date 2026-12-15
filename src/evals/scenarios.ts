@@ -26,7 +26,7 @@ export const probes: [string, string, string[]][] = [
 ];
 
 type Change = Partial<CurrentSearch>;
-type Call = { name: string; args: object; resultIndex?: number };
+type Call = { name: string; args: object; resultIndex?: number; reviews?: ActivityReviews };
 export type Step = {
   edit?: Change;
   reset?: boolean;
@@ -54,11 +54,12 @@ function edit(changes: Change, featured?: string[], extra: Partial<Step> = {}): 
 function chat(question: string, script: Step["script"], expected: Change, featured: string[], extra: Partial<Step> = {}): Step {
   return { question, script, expected: { ...initial, ...expected }, featured, ...extra };
 }
-const update = (changes: object, activityChecks?: ActivityReviews) =>
-  ({ name: "updateSearchFilters", args: { changes, activityChecks } });
+const update = (changes: object) => ({ name: "updateSearchFilters", args: { changes } });
+const add = (...reviews: ActivityReviews) => ({ name: "updateSearchFilters", args: {}, reviews });
+const dropKayak = { name: "updateSearchFilters", args: { removeActivities: [kayak] } };
 const explore = (args = {}) => ({ name: "searchTrips", args });
 const show = (resultIndex: number, ...tripIds: number[]) => ({ name: "showTrips", resultIndex, args: { tripIds } });
-const retrieve = (activity: string, query = activity) => explore({ activitySearch: { activity, query } });
+const retrieve = (activity: string, query = activity) => ({ name: "findActivityEvidence", args: { activity, query } });
 const flights = { name: "searchFaqs", args: { query: "flights included", destination: null } };
 const flightAnswer = "[FAQ 1] International flights are not included.";
 const policy = { source: 1, claims: [/not included|excluded|separately/i] };
@@ -85,14 +86,14 @@ function budget(swim: string, variant: string): Scenario {
   return { id: "budget-" + swim, steps: [
     edit({ budgetEur: 1600 }),
     chat("Only trips with a cooking class and " + swim + ".", [
-      retrieve(cooking), retrieve(swim), retrieve(swim, variant), update(pair, [classReviews, swimReviews]),
+      retrieve(cooking), retrieve(swim), retrieve(swim, variant), add(classReviews, swimReviews),
       "Thailand has both. Checks are incomplete.",
     ], { ...pair, budgetEur: 1600 }, ["19-3"], { evidence: pair.requiredActivities, claims: [/Thailand/i] }),
     edit({ budgetEur: 2600 }, ["13-5", "19-3"], { expected: { ...initial, ...pair, budgetEur: 2600 } }),
-    chat("Kayaking is also a must.", [retrieve(kayak), update(three, [kayakReviews]), "Costa Rica has all three."],
+    chat("Kayaking is also a must.", [retrieve(kayak), add(kayakReviews), "Costa Rica has all three."],
       { ...three, budgetEur: 2600 }, ["13-5"], { evidence: [kayak], claims: [/Costa Rica/i] }),
     edit({ budgetEur: 1600 }, [], { expected: { ...initial, ...three, budgetEur: 1600 }, offers: [{ id: "13-5", gapEur: 979 }] }),
-    chat("Drop kayaking, keep the other two.", [update(pair), "Thailand fits again."],
+    chat("Drop kayaking, keep the other two.", [dropKayak, "Thailand fits again."],
       { ...pair, budgetEur: 1600 }, ["19-3"]),
     edit({ budgetEur: undefined }, ["13-5", "19-3"], { expected: { ...initial, ...pair } }),
   ] };
@@ -138,7 +139,7 @@ export const scenarios: Scenario[] = [
     edit({ budgetEur: undefined }, ["15-9"], { expected: { ...initial, query: "Bali", ...january } }),
     chat("Switch to February 2027.", [update(february), "Bali is €929."], { query: "Bali", ...february }, ["15-10"])] },
   { id: "bali-recovery", steps: [edit(bali, ["15-9"]),
-    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), update(justClass, [classReviews]), show(0, 15), "Bali has a class."],
+    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), show(0, 15), "Bali has a class."],
       { ...bali, ...justClass }, ["15-9"], { evidence: [cooking], shown: ["15-9"] }),
     chat("Change to February 2027 and show me a trip.", [update(february), show(0, 15), "Bali is €929."], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
     chat("Lower my cap to €800.", [update({ budgetEur: 800 }), "Bali at €929 would be €129 over."],
@@ -155,12 +156,12 @@ export const scenarios: Scenario[] = [
     chat("No, leave the cap alone.", ["[TRIP] I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
   budget("snorkeling", "snorkelling"), budget("snorkelling", "snorkeling"),
   { id: "hypothetical", steps: [
-    chat("I need both kayaking and a cooking class.", [retrieve(kayak), retrieve(cooking), update(both, [kayakReviews, classReviews]),
+    chat("I need both kayaking and a cooking class.", [retrieve(kayak), retrieve(cooking), add(kayakReviews, classReviews),
       "Costa Rica offers both."], both, ["13-5"], { evidence: both.requiredActivities }),
     edit(january, ["13-9"], { expected: { ...initial, ...both, ...january } }),
     chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), show(0, 15), "Bali would be cheaper."],
       { ...both, ...january }, ["13-9"], { shown: ["15-9"], hypothetical: { "15-9": justClass }, claims: [/Bali/i] }),
-    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [update(justClass), show(0, 15, 13), "Bali and Costa Rica fit."],
+    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, show(0, 15, 13), "Bali and Costa Rica fit."],
       { ...justClass, ...january }, ["13-9", "15-9"], { shown: ["15-9", "13-9"] }),
     edit(november, ["19-3"], { expected: { ...initial, ...justClass, ...november } }),
   ] },
