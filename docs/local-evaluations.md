@@ -2,6 +2,21 @@
 
 Use Node.js 24 and run `npm ci` once. The sample date is 16 October 2026. Each trial starts with a fresh session, one traveler, no dates and no budget. Availability and prices come from the sample export.
 
+## Run and judge the three-conversation pilot
+
+Use synthetic data only. Both commands read the untracked `.env.local` and can incur gateway charges. Choose a new run name for each live execution. For example, run the three conversations once with the name `baseline`.
+
+```sh
+LANGFUSE_CAPTURE_CONTENT=true npm run eval:pilot -- baseline
+npm run eval:judge -- baseline
+```
+
+- **Execution** requires `AI_GATEWAY_API_KEY` and the [Langfuse settings](../README.md#optional-langfuse-tracing), including the project ID. It uses the actual agent with a fresh memory thread per conversation, bypassing the browser and database. It records one trace per traveler turn. Check delivery in Langfuse. A trace link alone does not confirm export.
+- **Judging** needs only the gateway key and saved run. Set `EVAL_JUDGE_MODEL` to a gateway model that accepts structured JSON schema output. The default is `openai/gpt-6-luna`. Repeating the second command creates a new timestamped folder with one model call per complete conversation. It never runs the trip assistant. Interrupted attempts stay visible and judge failures are reported without automatic retries.
+- **Storage** is local under `eval-results/baseline/`. The execution creates `run.json` and one raw JSON file per case. Each `judge-*/` directory contains the judge decisions, conversation reports and `summary.md`. A run name cannot overwrite an existing directory. Treat reports as private. They include travel questions, tool data and links to private traces.
+
+The [pilot](../.scratch/trip-search/evaluation-campaign.md) scores outcomes independently of the scripted regression suite. It checks structured departures in applied updates and cards against the export. The judge considers free text, compromises, evidence quality and presentation. A verified inventory violation overrides a positive judge verdict. Inspect the conversation and tool evidence before acting on the scores.
+
 ## Run offline
 
 ```sh

@@ -225,5 +225,5 @@ export function startTrace(
     return exporter.forceFlush();
   }
 
-  return { callbacks: [handler], record, run, url, send };
+  return { callbacks: [handler], record, run, traceId: root.traceId, url, send };
 }

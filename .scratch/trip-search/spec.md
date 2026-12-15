@@ -232,3 +232,7 @@ Build on the native execution limits and official Langfuse integration from tick
 | 2 | [22 Summarize long conversations in the native thread](issues/22-native-summarization.md) | 21 | High |
 
 Use the same agent with `MemorySaver` for database-free local development and `PostgresSaver` when PostgreSQL is configured. Require durable storage for hosted chat. Verify the same journey locally and across independent Vercel requests with Neon. Keep conventional search usable when chat is unavailable.
+
+### Evaluation follow-up
+
+[Ticket 23](issues/23-evaluation-coverage.md) checks the grader against known errors and defines a [three-conversation pilot](evaluation-campaign.md). Review the judge verdicts and reports before expanding to the full live benchmark.

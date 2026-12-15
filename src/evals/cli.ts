@@ -2,6 +2,13 @@ import { runSuite } from "./runner";
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "--pilot" || args[0] === "--judge") {
+    const name = args[1] ?? "pilot";
+    if (args.length > 2 || !/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Choose a simple run name.");
+    const dir = "eval-results/" + name;
+    if (args[0] === "--pilot") return (await import("./pilot")).runPilot(dir);
+    return (await import("./judge")).judgeRun(dir);
+  }
   const live = args[0] === "--live";
   const report = await runSuite(live ? args[1] ?? "" : undefined);
   const { summary, unrun } = report;
@@ -32,6 +39,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error && error.message.startsWith("Choose all") ? error.message : "Evaluation failed before reporting.");
+  console.error(error instanceof Error && /^(Choose |Pilot |Judge |EEXIST|ENOENT)/.test(error.message) ? error.message : "Evaluation failed before reporting.");
   process.exitCode = 1;
 });

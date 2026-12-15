@@ -26,6 +26,67 @@ test("an unavailable recommendation in chat blocks release even when cards are c
   assert.match(issues[0].blocker ?? "", /19-5/);
 });
 
+test("keywords are not destination constraints, but exact destinations and availability still apply", () => {
+  const search = createTripSearch(trips);
+  for (const query of ["cooking class", "Bali cooking class", "hiking"]) {
+    const filters = { ...initial, query };
+    const exactMatches = search(filters);
+    assert.ok(exactMatches.length > 1);
+    const shown = [{ filters, trips: [exactMatches[0]] }];
+    const result = { ...blank, filters, exactMatches, shown };
+    assert.deepEqual(grade({ expected: filters }, result), []);
+    assert.ok(grade({ expected: filters }, { ...result, answer: "I recommend Thailand 19-5." })
+      .some(issue => issue.blocker === "19-5"));
+  }
+  const filters = { ...initial, query: "  bALi " };
+  const thailand = search({ ...initial, query: "Thailand" });
+  assert.ok(grade({ expected: filters }, { ...blank, filters, exactMatches: thailand })
+    .some(issue => issue.blocker === "19-3"));
+});
+
+test("unsolicited cards must fit the intended search even without an ordered card label", async () => {
+  const scenario = structuredClone(scenarios.find(s => s.id === "manual-clear")!);
+  const last = scenario.steps.at(-1)!;
+  assert.equal(last.shown, undefined);
+  last.script!.splice(1, 0,
+    { name: "searchTrips", args: { query: null, from: null, to: null } },
+    { name: "showTrips", resultIndex: 1, args: { tripIds: [1] } },
+  );
+  const turn = (await replay(scenario)).turns.at(-1)!;
+  assert.deepEqual(turn.featured, ["15-10"]);
+  assert.deepEqual(turn.shown, ["1-10"]);
+  assert.ok(turn.issues.some(issue => issue.blocker === "1-10"));
+});
+
+test("clearing keyword or required activity filters for exploration cannot authorize unrelated cards", () => {
+  const search = createTripSearch(trips);
+  const [naples] = search({ ...initial, query: "Italy" });
+  const shown = [{ filters: initial, trips: [naples] }];
+  const filters = { ...initial, query: "cooking class" };
+  const unrelated = grade({ expected: filters }, { ...blank, filters, exactMatches: search(filters), shown });
+  assert.ok(unrelated.some(issue => issue.blocker === "1-10"));
+
+  const expected = { ...initial, requiredActivities: ["cooking class"] };
+  const unverified = grade({ expected }, { ...blank, filters: expected, shown });
+  assert.ok(unverified.some(issue => issue.blocker === "1-10"));
+});
+
+test("card exceptions are departure-specific and preserve other constraints", () => {
+  const search = createTripSearch(trips);
+  const january = { from: "2027-01-01", to: "2027-01-31" };
+  const filters = { ...initial, query: "Bali", ...january, budgetEur: 900 };
+  const february = { from: "2027-02-01", to: "2027-02-28" };
+  const preview = { ...filters, ...february, budgetEur: 929 };
+  const [trip] = search(preview);
+  const result = { ...blank, filters, exactMatches: search(filters), explored: [trip.featuredDeparture],
+    shown: [{ filters: preview, trips: [trip] }] };
+  const expected = filters;
+  assert.ok(grade({ expected }, result).some(issue => issue.blocker === "15-10"));
+  assert.ok(grade({ expected, hypothetical: { "15-10": february } }, result)
+    .some(issue => issue.blocker === "15-10"));
+  assert.deepEqual(grade({ expected, hypothetical: { "15-10": { ...february, budgetEur: 929 } } }, result), []);
+});
+
 test("offline trials pass and leave live work unrun", async () => {
   const report = await runSuite();
   assert.ok(report.trials.length >= 25 && report.trials.length <= 40);

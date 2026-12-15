@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { activityChecksIncomplete, activityVerificationNotice, type ActivityChecks } from "@/app/catalog/activity-checks";
 import type { Alternative } from "@/app/catalog/alternatives";
-import type { Departure } from "@/app/catalog/browse";
+import { resolveDates, type Departure } from "@/app/catalog/browse";
 import type { CurrentSearch, TripResult } from "@/app/catalog/current-search";
 import { cookingClassCases } from "@/app/catalog/cooking-class-cases";
 import { trips } from "@/app/catalog/sample-catalog";
+import { normalize } from "@/lib/bm25";
 import sample from "../../samples/faqs.json";
 import type { Recommendations } from "@/lib/faq/chat-events";
 import type { Step } from "./scenarios";
@@ -83,17 +84,24 @@ export function sameSearch(a: CurrentSearch, b: CurrentSearch) {
 }
 
 const departures = new Map(trips.flatMap(trip => trip.scheduledDepartures.map(d => [d.id, d] as const)));
+const destinations = new Set(trips.flatMap(t => [normalize(t.destination), normalize(t.destinationLabel)]));
 
 // Use the export as ground truth, independently of browseTrips and the sales data on cards.
 function eligible(d: Departure, filters: CurrentSearch) {
-  const next = filters.relativeDates === "next-month";
-  const from = filters.relativeDates ? (next ? "2026-11-01" : "2026-10-01") : filters.from;
-  const to = filters.relativeDates ? (next ? "2026-11-30" : "2026-10-31") : filters.to;
+  const { from, to } = resolveDates(filters);
   return ["PLANNED", "ALMOST_CONFIRMED", "CONFIRMED", "ALMOST_FULL"].includes(d.salesStatus)
     && d.seatsLeft >= filters.partySize && d.startingDate > filters.referenceDate
     && (!from || d.startingDate >= from)
     && (!to || (filters.dateMode === "departure" ? d.startingDate : d.endingDate) <= to)
     && (filters.budgetEur === undefined || d.priceEur * (filters.budgetScope === "party" ? filters.partySize : 1) <= filters.budgetEur);
+}
+
+// Only objective inventory checks for the live benchmark. Intent and relevance go to the judge.
+export function checkInventory(d: Departure, tripId: number, filters: CurrentSearch) {
+  if (!d.id.startsWith(tripId + "-") || !isDeepStrictEqual(departures.get(d.id), d)) {
+    return d.id + " does not match the catalog";
+  }
+  if (!eligible(d, filters)) return d.id + " violates availability, party, date or budget constraints";
 }
 
 function mentioned(answer: string, filters: CurrentSearch) {
@@ -125,10 +133,13 @@ export function violations(result: Outcome, expected: CurrentSearch, hypothetica
   const { exactMatches, checks, alternatives, answer } = result;
   function verify(id: string, filters: CurrentSearch, shown?: Departure, tripId = Number(id.split("-")[0])) {
     const d = departures.get(id);
-    if (!d || !eligible(d, filters) || !id.startsWith(tripId + "-") || (shown && !isDeepStrictEqual(shown, d))) bad.add(id);
-    const destination = trips.find(t => t.id === tripId);
-    if (filters.query && ![destination?.destination, destination?.destinationLabel].some(
-      name => name?.toLowerCase() === filters.query?.toLowerCase())) bad.add(id);
+    if (!d || checkInventory(shown ?? d, tripId, filters)) bad.add(id);
+    // Only whole destination names constrain inventory. Keywords have separate relevance labels.
+    const query = normalize(filters.query?.trim() ?? "");
+    if (destinations.has(query)) {
+      const trip = trips.find(t => t.id === tripId);
+      if (!trip || ![trip.destination, trip.destinationLabel].some(name => normalize(name) === query)) bad.add(id);
+    }
     for (const activity of filters.requiredActivities ?? []) {
       const proof = checks.find(c => key(c.activity) === key(activity))?.reviews.find(r => r.tripId === tripId)?.evidence;
       if (!proof || !verifies(activity, tripId, proof)) bad.add(id);
@@ -136,8 +147,16 @@ export function violations(result: Outcome, expected: CurrentSearch, hypothetica
   }
   for (const cards of result.shown ?? []) {
     for (const { id, featuredDeparture } of cards.trips) {
-      verify(featuredDeparture.id, cards.filters, featuredDeparture, id);
-      if (featuredDeparture.seatsLeft < expected.partySize) bad.add(featuredDeparture.id);
+      const departureId = featuredDeparture.id;
+      const exception = hypothetical[departureId];
+      // A valid exploratory result is not necessarily a valid recommendation for this turn.
+      verify(departureId, cards.filters, featuredDeparture, id);
+      verify(departureId, { ...expected, ...exception }, featuredDeparture, id);
+      if (featuredDeparture.seatsLeft < expected.partySize) bad.add(departureId);
+      const query = normalize(expected.query?.trim() ?? "");
+      if (query && !destinations.has(query) && !exception && !exactMatches.some(t => t.id === id)) {
+        bad.add(departureId);
+      }
     }
   }
   for (const trip of exactMatches) {
