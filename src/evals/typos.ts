@@ -2,7 +2,7 @@ import { cookingClassCases } from "@/app/catalog/cooking-class-cases";
 import { tripPassages } from "@/app/catalog/retrieval";
 import { trips } from "@/app/catalog/sample-catalog";
 import { tokenize } from "@/lib/bm25";
-import { findActivityCandidates } from "@/lib/faq/activity-evidence";
+import { findActivityCandidates } from "@/lib/agent/activity-evidence";
 import { labeledTripIds, recall } from "./grade";
 import { initial, probes } from "./scenarios";
 

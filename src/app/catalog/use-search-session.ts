@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChatEvent } from "@/lib/faq/chat-events";
+import type { ChatEvent } from "@/lib/agent/chat-events";
 import { activityKey } from "./activity-checks";
 import type { CurrentSearch } from "./current-search";
 import {

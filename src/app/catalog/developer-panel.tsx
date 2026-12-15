@@ -4,7 +4,7 @@ import { Collapsible } from "radix-ui";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ToolResult } from "@/lib/faq/chat-events";
+import type { ToolResult } from "@/lib/agent/chat-events";
 import { resolveDates, type Exclusions } from "./browse";
 import type { CurrentSearch, TripResult } from "./current-search";
 import type { Session } from "./search-session";

@@ -3,7 +3,7 @@
 import { ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
 import { AlertDialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/faq/chat-events";
+import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,7 @@ function WelcomeSkeleton() {
   );
 }
 
-export function FaqChat({ chat, renderRecommendations, inspector }: {
+export function TripAssistant({ chat, renderRecommendations, inspector }: {
   chat: SearchSession;
   renderRecommendations: (cards: Recommendations) => ReactNode;
   inspector: ReactNode;

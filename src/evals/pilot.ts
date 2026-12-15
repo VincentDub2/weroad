@@ -5,9 +5,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { applySearchUpdate, freshSession } from "@/app/catalog/search-session";
 import { trips } from "@/app/catalog/sample-catalog";
-import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
-import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
-import { faqSystemPrompt, tripSystemPrompt } from "@/lib/faq/prompt";
+import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
+import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
+import { systemPrompt } from "@/lib/agent/prompt";
 import { pilot } from "./scenarios";
 import { checkInventory } from "./grade";
 import { play } from "./turn";
@@ -86,7 +86,7 @@ export async function runPilot(dir: string) {
   await save(join(dir, "run.json"), {
     started: new Date().toISOString(), commit: git("rev-parse", "HEAD"),
     dirty: !!git("status", "--porcelain", "--", "src"), dataset: revision(pilot), catalog: revision(trips),
-    prompt: revision([faqSystemPrompt, tripSystemPrompt]), model: model.model, limits, summaryTokens,
+    prompt: revision(systemPrompt), model: model.model, limits, summaryTokens,
     cases: pilot.map(s => s.id),
   });
   for (const scenario of pilot) {

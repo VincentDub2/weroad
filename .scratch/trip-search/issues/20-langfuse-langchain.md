@@ -35,7 +35,7 @@ Keep the current history window, search state, execution limits and card behavio
 
 ## Comments
 
-The original [exporter](../../../src/lib/faq/langfuse.ts) sliced the input at the latest user message and ignored invocation parameters. In a three-generation replay, the gateway received 4, 6 and 8 messages while the exporter recorded 1, 3 and 5. All five tool schemas were present in LangChain callbacks and absent from the export.
+The original [exporter](../../../src/lib/agent/langfuse.ts) sliced the input at the latest user message and ignored invocation parameters. In a three-generation replay, the gateway received 4, 6 and 8 messages while the exporter recorded 1, 3 and 5. All five tool schemas were present in LangChain callbacks and absent from the export.
 
 Review the [serverless callback guidance](https://langfuse.com/integrations/frameworks/langchain#serverless-environments-js-ts) and [Next.js response lifecycle](https://nextjs.org/docs/app/api-reference/functions/after) during implementation. Check the actual SDK version against the installed LangChain and OpenTelemetry packages.
 

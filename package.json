@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test": "CHAT_CHECKPOINTER=memory tsx --test \"src/**/*.test.ts\"",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:live": "node --env-file-if-exists=.env.local --import tsx src/lib/faq/chat.live.ts",
+    "test:live": "node --env-file-if-exists=.env.local --import tsx src/lib/agent/chat.live.ts",
     "eval": "tsx src/evals/cli.ts",
     "eval:typos": "tsx src/evals/typo-cli.ts",
     "eval:state": "tsx src/evals/state-cli.ts",

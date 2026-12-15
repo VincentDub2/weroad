@@ -37,7 +37,7 @@ Both methods found **22/22** labeled candidates with supporting evidence after r
 
 ## Method and limits
 
-Both methods use the [same nine probes](../src/evals/scenarios.ts), the same 50 trips on 16 October 2026 and the [production activity lookup](../src/lib/faq/activity-evidence.ts) before departure filtering. Each query inherits its probe's target activity. For example, `cooking show` tests misleading matches when seeking a cooking class.
+Both methods use the [same nine probes](../src/evals/scenarios.ts), the same 50 trips on 16 October 2026 and the [production activity lookup](../src/lib/agent/activity-evidence.ts) before departure filtering. Each query inherits its probe's target activity. For example, `cooking show` tests misleading matches when seeking a cooking class.
 
 The [offline corrector](../src/evals/typos.ts) builds its vocabulary from trip overviews and itinerary days without using labels. It replaces an unknown alphabetic token only when exactly one catalog word is one insertion, deletion or substitution away. Both words must have at least four letters. Ambiguous words stay unchanged. For example, `clash` is one substitution from both `class` and `crash`.
 

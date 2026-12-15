@@ -3,12 +3,12 @@ import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
 import type { Departure } from "@/app/catalog/browse";
 import type { Alternative } from "@/app/catalog/alternatives";
-import { defaultLimits, streamFaqTurn, type ChatThread } from "@/lib/faq/agent";
-import type { ChatEvent } from "@/lib/faq/chat-events";
-import { gatewayOptions } from "@/lib/faq/gateway";
-import { fixtureArgs, simulatedGateway } from "@/lib/faq/gateway.fixture";
+import { defaultLimits, streamAgentTurn, type ChatThread } from "@/lib/agent/agent";
+import type { ChatEvent } from "@/lib/agent/chat-events";
+import { gatewayOptions } from "@/lib/agent/gateway";
+import { fixtureArgs, simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { key, type Candidate, type Outcome } from "./grade";
-import type { startTrace } from "@/lib/faq/langfuse";
+import type { startTrace } from "@/lib/agent/langfuse";
 import type { Step } from "./scenarios";
 
 export type Session = Pick<Outcome, "filters" | "checks"> & { thread: ChatThread };
@@ -124,7 +124,7 @@ export async function play(step: Playback, session: Session, { apiKey, exportTra
     if (step.interruption === "elapsed") limits.elapsedMs = 10;
     const question = step.question;
     if (trace) callbacks.push(...trace.callbacks);
-    const run = () => streamFaqTurn(question, {
+    const run = () => streamAgentTurn(question, {
       model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
     }, event => {
       trace?.record(event);

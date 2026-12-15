@@ -21,7 +21,7 @@ Create an untracked `.env.local` at the repository root. Replace the placeholder
 AI_GATEWAY_API_KEY=your_gateway_key_here
 ```
 
-Chat sends questions, conversation history and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/faq/gateway.ts) accepts these optional overrides.
+Chat sends questions, conversation history and search context to the configured provider and can incur charges. Keep credentials server-side. The [gateway configuration](src/lib/agent/gateway.ts) accepts these optional overrides.
 
 | Setting | Default |
 | --- | --- |
@@ -38,7 +38,7 @@ LangChain limits model generations and tool calls independently. The final permi
 
 ### Conversation memory and New chat
 
-For local chat, copy [`.env.example`](.env.example) to `.env.local` if you do not have one yet. Set the gateway key and leave both database URLs empty. [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/add-memory) keeps each conversation in a separate thread. Choose the [checkpointer](src/lib/faq/checkpoints.ts) with `CHAT_CHECKPOINTER`.
+For local chat, copy [`.env.example`](.env.example) to `.env.local` if you do not have one yet. Set the gateway key and leave both database URLs empty. [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/add-memory) keeps each conversation in a separate thread. Choose the [checkpointer](src/lib/agent/checkpoints.ts) with `CHAT_CHECKPOINTER`.
 
 | Value | Local development | Vercel Preview and Production |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ The browser keeps display snapshots in same-tab session storage. Each request se
 
 [LangChain’s summarization middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/built-in#summarization) estimates the size of the thread before each reply generation, including between tool calls. At **6,000 estimated history tokens**, it summarizes older exchanges and keeps about **2,000 recent tokens** together with their tool calls and results. The application adds the current search, verified activities and tool schemas separately. This threshold leaves short chats and ten brief turns alone while catching large itinerary results. It is an estimate, so tool pairs and large messages can exceed the target.
 
-The same gateway model makes a separate billable call without tools. Each summary shares the turn deadline and retry policy. It does not consume a main model or tool call in LangChain 1.6.11. The [guard around the native update](src/lib/faq/summarization.ts) stops the turn if summarization fails or returns empty text. The next request can retry with the previous history intact. The summary can omit details. Current filters and verified activities take priority, and historical prices and availability may have changed.
+The same gateway model makes a separate billable call without tools. Each summary shares the turn deadline and retry policy. It does not consume a main model or tool call in LangChain 1.6.11. The [guard around the native update](src/lib/agent/summarization.ts) stops the turn if summarization fails or returns empty text. The next request can retry with the previous history intact. The summary can omit details. Current filters and verified activities take priority, and historical prices and availability may have changed.
 
 LangGraph saves the summary with the recent messages in the same thread. The browser keeps the full visible conversation and original cards. Compression shortens the active model context. Older PostgreSQL checkpoints can still contain full exchanges until **New chat** or **Reset** deletes the thread. See the [measured comparison](docs/local-evaluations.md#conversation-memory) for latency and cost.
 
@@ -121,4 +121,4 @@ For a traced three-conversation pilot, [run the agent and judge saved results in
 - [Design choices and trade-offs](docs/choices.md) explain search, chat, model limits and proposed product metrics.
 - [Demo checks](docs/demo-checks.md) record desktop and mobile results and a test-first interview change.
 - [Hiring brief](docs/project-requirements.md) and [implementation tickets](.scratch/trip-search/spec.md#implementation-tickets) describe the scope.
-- [AI workflow](ai-logs/README.md), [agent instructions](AGENTS.md), [skills](.agents/skills/) and [assistant prompts](src/lib/faq/prompt.ts) show how the work progressed. Run `git log --oneline --no-merges` for the implementation history.
+- [AI workflow](ai-logs/README.md), [agent instructions](AGENTS.md), [skills](.agents/skills/) and [assistant prompt](src/lib/agent/prompt.ts) show how the work progressed. Run `git log --oneline --no-merges` for the implementation history.

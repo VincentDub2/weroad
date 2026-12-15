@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { ChatOpenAI } from "@langchain/openai";
-import { streamFaqTurn } from "./agent";
+import { streamAgentTurn } from "./agent";
 import type { ChatEvent } from "./chat-events";
 import { faqCall, simulatedGateway } from "./gateway.fixture";
 
@@ -15,12 +15,12 @@ function simulatedModel(reply: Parameters<typeof simulatedGateway>[0]) {
     maxRetries: 0,
     configuration: { fetch },
   });
-  return { model, calls };
+  return { model, calls, currentSearch: { partySize: 1, referenceDate: "2026-10-16" } };
 }
 
-async function run(question: string, options: Parameters<typeof streamFaqTurn>[1]) {
+async function run(question: string, options: Parameters<typeof streamAgentTurn>[1]) {
   const events: ChatEvent[] = [];
-  await streamFaqTurn(question, options, (event) => events.push(event));
+  await streamAgentTurn(question, options, (event) => events.push(event));
   return events;
 }
 

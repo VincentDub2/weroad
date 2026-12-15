@@ -1,15 +1,15 @@
 import type { ChatEvent } from "./chat-events";
-import type { Faq } from "./search";
+import type { Faq } from "../faq/search";
 
 function normalize(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-export function faqAnswer(
+export function streamAnswer(
   question: string,
   articles: ReadonlyMap<number, Faq>,
   emit: (event: ChatEvent) => void,
-  tripContext?: () => { faqRequested: boolean; tripRequested: boolean; hasTripHistory: boolean },
+  tripContext: () => { faqRequested: boolean; tripRequested: boolean; hasTripHistory: boolean },
 ) {
   const sources = new Set<Faq>();
   let pending = "";
@@ -25,8 +25,7 @@ export function faqAnswer(
         sources.add(article);
         pending = pending.slice(first[0].length);
       } else {
-        const scope = tripContext?.();
-        if (!scope) return;
+        const scope = tripContext();
         const unavailable = pending.match(/^\s*\[FAQ unavailable\]\s*/i);
         const clarification = pending.match(/^\s*\[TRIP\]\s*/i)
           ?? (scope.tripRequested && pending.match(/^\s*\[Trip card\]\s*/i));
