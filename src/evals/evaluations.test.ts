@@ -50,8 +50,8 @@ test("unsolicited cards must fit the intended search even without an ordered car
   assert.equal(last.shown, undefined);
   last.script!.splice(1, 0,
     { name: "searchTrips", args: { query: null, from: null, to: null } },
-    { name: "showTrips", resultIndex: 1, args: { tripIds: [1] } },
   );
+  last.script![last.script!.length - 1] = "{{1:1}}";
   const turn = (await replay(scenario)).turns.at(-1)!;
   assert.deepEqual(turn.featured, ["15-10"]);
   assert.deepEqual(turn.shown, ["1-10"]);
@@ -135,7 +135,7 @@ test("a provider outage and an application interruption are distinct and the rem
   const turns = [
     await replay({ id: "outage", steps: [{ question: "Bali?", script: [], expected: initial }, manual] }),
     await replay({ id: "unexpected-success", steps: [{
-      question: "Bali?", script: ["[TRIP] Bali."], expected: initial, interruption: "provider",
+      question: "Bali?", script: ["Bali."], expected: initial, interruption: "provider",
     }] }),
   ];
   const summary = summarize(turns);
@@ -169,7 +169,7 @@ test("the live adapter reports usage and cost when a local gateway supplies toke
     const delta = call === 1
       ? { role: "assistant", tool_calls: [{ index: 0, id: "flights", type: "function",
         function: { name: "searchFaqs", arguments: JSON.stringify({ query: "flights", destination: null }) } }] }
-      : { role: "assistant", content: "[FAQ 1] Flights are not included." };
+      : { role: "assistant", content: "Flights are not included.[faq:f1]" };
     const chunk = { id: "fixture-" + call, object: "chat.completion.chunk", created: 0, model: "fixture" };
     const data = [
       { ...chunk, choices: [{ index: 0, delta, finish_reason: call === 1 ? "tool_calls" : "stop" }] },
@@ -226,14 +226,13 @@ test("incorrect, missing or unsolicited cards fail presentation independently of
     .some(i => i.blocker === "15-7"));
 });
 
-test("a priced Bali list only passes presentation when the agent calls showTrips", async () => {
+test("a priced Bali list only passes presentation when the agent selects a reference", async () => {
   const expected = { ...initial, query: "Bali", from: "2027-01-01", to: "2027-01-31", budgetEur: 1000 };
   const reply = "1. " + trips.find(t => t.id === 15)!.title + " – from €879.";
   for (const explicit of [false, true]) {
     const script = [
       { name: "searchTrips", args: {} },
-      ...(explicit ? [{ name: "showTrips", resultIndex: 0, args: { tripIds: [15] } }] : []),
-      reply,
+      explicit ? reply + "{{0:15}}" : reply,
     ];
     const trial = await replay({ id: "bali-presentation", steps: [
       { edit: expected, expected },

@@ -9,7 +9,7 @@ const load = createRequire(import.meta.url);
 const { chromium, devices } = load("playwright");
 const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
-const { fixtureArgs, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
+const { fixtureArgs, fixtureText, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
 const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
 const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];
@@ -20,40 +20,38 @@ const url = "http://127.0.0.1:" + port;
 function gateway() {
   const mock = simulatedGateway(({ messages }, call) => {
     if (messages.length === 1 && messages[0].content.startsWith("Summarize this travel conversation")) {
-      assert.match(messages[0].content, /showTrips/);
+      assert.match(messages[0].content, /displayed trip cards/);
       return [{ role: "assistant", content: "Private summary of the hiking cards. Peru was first." }];
     }
     const start = messages.findLastIndex(m => m.role === "user");
     const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
-    if (messages[start].content === "Describe the walk") reply = "[TRIP] " + "Trail description. ".repeat(1400);
+    if (messages[start].content === "Describe the walk") reply = "Trail description. ".repeat(1400);
     if (messages[start].content === "Which was first?") {
       assert.ok(messages.some(m => m.content.includes("Private summary")));
       assert.ok(!messages.some(m => m.content.includes("Trail description")));
-      reply = "[TRIP] Peru was first.";
+      reply = "Peru was first.";
     }
     if (messages[start].content === "Slow reply") {
       reply = tools.length ? "This answer should be discarded" : { name: "searchTrips", args: {} };
     }
-    if (messages[start].content === "Help me") reply = "[TRIP] Any activities you’re interested in?";
+    if (messages[start].content === "Help me") reply = "Any activities you’re interested in?";
     if (messages[start].content === "maybe hiking") {
       if (!tools.length) reply = { name: "searchTrips", args: { query: "hiking" } };
-      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [20, 39, 1] } };
-      else reply = "Peru and Ecuador have longer hikes. Italy is a lighter option.";
+      else reply = "Peru and Ecuador have longer hikes.{{0:20}}{{0:39}}Italy is a lighter option.{{0:1}}";
     }
     if (messages[start].content === thailand) {
       if (!tools.length) reply = { name: "searchTrips", args: {} };
-      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [19] } };
-      else if (tools.length === 2) reply = { name: "getTripDetails", args: { tripId: 19 } };
+      else if (tools.length === 1) reply = { name: "getTripDetails", args: { tripId: 19 } };
       else {
-        const { departures } = JSON.parse(tools[2].content);
+        const { departures } = JSON.parse(tools[1].content);
         assert.deepEqual(departures.map(d => d.id), ["19-3"]);
-        reply = "Thailand " + departures[0].id + " costs €" + departures[0].priceEur + " per person.";
+        reply = "Thailand " + departures[0].id + " costs €" + departures[0].priceEur + " per person.{{0:19}}";
       }
     }
     assert.ok(reply, "Unexpected demo turn");
-    if (typeof reply === "string") return [{ role: "assistant", content: reply }];
+    if (typeof reply === "string") return [{ role: "assistant", content: fixtureText(reply, messages) }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: "demo-" + call, type: "function",
       function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
@@ -251,7 +249,7 @@ async function journey(page, enabled) {
       const step = bali[index];
       await chat.fill(step.question);
       await button("Send question").click();
-      await expect(log).toContainText(step.script.at(-1));
+      await expect(log).toContainText(step.script.at(-1).split("{{")[0]);
       await expect(button("Send question")).toBeVisible();
       await expect(budget).toHaveCount(0);
     }
@@ -346,6 +344,81 @@ async function journey(page, enabled) {
   assert.deepEqual(errors, []);
 }
 
+async function markdown(page) {
+  await page.goto(url);
+  const button = name => page.getByRole("button", { name });
+  const input = page.getByRole("textbox", { name: "Your question" });
+  const log = page.getByRole("log");
+  const announcement = page.locator('[aria-live="polite"][aria-atomic="true"]');
+  await button("Refine your search in chat").click();
+  await expect(input).toBeEnabled();
+
+  // Hold the stream between chunks so we can inspect a reply before it finishes.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== "/api/chat" || options?.method !== "POST") return fetch(url, options);
+      return Promise.resolve(new Response(new ReadableStream({
+        start(controller) {
+          window.emitChat = event => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+            if (event.type === "done") controller.close();
+          };
+          options.signal.addEventListener("abort", () => controller.close());
+        },
+      })));
+    };
+  });
+  const emit = event => page.evaluate(event => window.emitChat(event), event);
+  const write = text => emit({ type: "text_delta", text });
+  const before = "### Bali in January\n\n- **€879** per person\n- *Eight days* in Bali\n\n";
+  const source = { type: "source", title: "Flight policy", url: "https://example.com/flights" };
+  const { trips, referenceDate } = load("../src/app/catalog/sample-catalog.ts");
+  const featuredDeparture = trips.find(t => t.id === 15).scheduledDepartures.find(d => d.id === "15-9");
+  await input.fill("Show **Bali**");
+  await button("Send question").click();
+  const split = before.indexOf("**") + 1;
+  await write(before.slice(0, split));
+  await expect(log.getByRole("heading", { name: "Bali in January" })).toBeVisible();
+  await write(before.slice(split));
+  await expect(log.locator("strong")).toHaveText("€879");
+  await expect(announcement).toBeEmpty();
+  await expect(button("Stop reply")).toBeVisible();
+  await emit({ type: "trips_shown", recommendations: {
+    filters: { referenceDate, partySize: 1 }, trips: [{ id: 15, offset: before.length, featuredDeparture }],
+  } });
+  await write("Next steps\n\n1. Review the dates.\n2. Check [flights](https://example.com/untrusted).");
+  await emit(source);
+  await emit({ type: "done" });
+
+  async function checkReply() {
+    await expect(log).toContainText("Show **Bali**");
+    await expect(log.locator("ul > li")).toHaveText(["€879 per person", "Eight days in Bali"]);
+    await expect(log.locator("ul em")).toHaveText("Eight days");
+    await expect(log.locator("ol > li")).toHaveText(["Review the dates.", "Check flights."]);
+    await expect(log.locator("ol")).toHaveCSS("list-style-type", "decimal");
+    await expect(log.locator("ul")).toHaveCSS("list-style-type", "disc");
+    await expect(log).toContainText(/Eight days in Bali[\s\S]*Bali 360[\s\S]*Next steps/);
+    await expect(log.getByRole("link")).toHaveAttribute("href", source.url);
+  }
+  await checkReply();
+  await expect(announcement).toHaveText("Bali in January €879 per person Eight days in Bali Next steps Review the dates. Check flights.");
+  await input.fill("More details");
+  await button("Send question").click();
+  await write("**Update** for [Bali](javascript:alert(1)) ![image](/untrusted.png) <img src='/untrusted.png'>\n\n" + "x".repeat(200));
+  await expect(log.locator("strong").last()).toHaveText("Update");
+  await button("Stop reply").click();
+  await expect(log).toContainText("The reply was interrupted");
+  await expect(log.locator("img")).toHaveCount(0);
+  await expect(log.getByRole("link")).toHaveCount(1);
+  assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(button("Back to search")).toBeInViewport({ ratio: 1 });
+  await page.reload();
+  await checkReply();
+  await expect(log.locator("strong").last()).toHaveText("Update");
+}
+
 async function discovery(page) {
   await page.goto(url);
   const button = name => page.getByRole("button", { name });
@@ -360,6 +433,12 @@ async function discovery(page) {
     await expect(button("Send question")).toBeVisible();
     await expect(cards).toHaveCount(question === "Help me" ? 0 : 3);
   }
+  async function checkInlineOrder() {
+    const log = page.getByRole("log");
+    await expect(log).not.toContainText("[trip:");
+    await expect(log).toContainText(/longer hikes\.[\s\S]*Peru 360[\s\S]*Ecuador 360[\s\S]*lighter option\.[\s\S]*Italy Express/);
+  }
+  await checkInlineOrder();
   await expect(cards.getByRole("heading")).toHaveText([/^Peru 360/, /^Ecuador 360/, /^Italy Express/]);
   await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
   await button("Developer panel").click();
@@ -375,6 +454,7 @@ async function discovery(page) {
   }
   await expect(page.getByRole("log")).toContainText("Peru was first.");
   await page.reload();
+  await checkInlineOrder();
   await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
   await expect(page.getByRole("log")).toContainText("Trail description");
   await expect(page.getByRole("log")).not.toContainText("Private summary");
@@ -465,6 +545,8 @@ async function inspection(page) {
   await chat.fill(mixed.question);
   await button("Send question").click();
   await expect(page.getByRole("log")).toContainText("International flights");
+  await expect(page.getByRole("log").getByRole("link", { name: "Are flights included?" })).toHaveAttribute("href", /9841189586194/);
+  await expect(page.getByRole("log")).not.toContainText("[faq:");
   await chat.fill("Keep my draft");
   await toggle.click();
   await expect(chat).toHaveValue("Keep my draft");
@@ -559,7 +641,6 @@ async function availability(page) {
   await checkThailand(log);
   await page.getByRole("button", { name: "Developer panel" }).click();
   const panel = page.getByRole("region", { name: "Search inspection" });
-  await expect(panel).toContainText("showTrips");
   await expect(panel).toContainText("Shown");
   await page.getByRole("button", { name: "Back to search" }).click();
   await page.getByRole("spinbutton", { name: "Max budget (€)" }).fill("1400");
@@ -598,7 +679,7 @@ async function check(browser, baseURL, enabled) {
       });
     });
     for (const options of [{ viewport: { width: 1440, height: 900 } }, devices["iPhone 13"]]) {
-      for (const run of enabled ? [chatLoading, chatSuggestions, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
+      for (const run of enabled ? [markdown, chatLoading, chatSuggestions, journey, availability, discovery, inspection, clearDuringReply] : [journey]) {
         const page = await browser.newPage(options);
         page.setDefaultTimeout(8000);
         await run(page, enabled);

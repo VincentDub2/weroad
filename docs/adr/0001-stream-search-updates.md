@@ -6,14 +6,14 @@ The application owns the current search. The agent explores with `searchTrips`. 
 
 [Ticket 16](../../.scratch/trip-search/issues/16-conversational-trip-cards.md) separates presentation from search updates. A traveler may ask what February would cost while keeping January selected. Both searches can return the same trip with different departures.
 
-Each regular search or filter update returns a distinct `resultSetId`. For the duration of that turn the server retains the criteria and up to three ranked matches per set. The agent can call `showTrips` with one set and an ordered selection of its trip IDs. The server validates the selection and sends the corresponding catalog facts in one `trips_shown` event. Activity candidates and unaccepted alternatives never become exact matches.
+[Ticket 31](../../.scratch/trip-search/issues/31-inline-trip-references.md) gives each of the top three exact results a reference valid for this turn. Both search tools use the same server-side map. Each entry binds a trip, featured departure and evidence to the filters used for that search. Alternatives and activity candidates have no display reference.
 
-Attach that snapshot to the reply. Refreshing the tab restores it. A later filter edit changes the current search and leaves earlier replies intact. Check departure availability against the catalog when displaying historical options.
+The assistant inserts `[trip:REF]` in its answer. The server accepts up to three distinct selections from one search and rechecks seats for the current party. Each `trips_shown` event contains the cards accepted so far and their positions in the visible text. The browser saves the latest snapshot with the reply, restores it after refresh and checks availability against the catalog when displaying historical options. The saved search tool message records the trip and departure IDs in display order for follow-ups. This history leaves the active filters unchanged.
 
 ## Require explicit card selection
 
-[Ticket 19](../../.scratch/trip-search/issues/19-native-execution-middleware.md) removes the server fallback that inferred cards from titles and prices. It could turn a missed presentation decision into a passing evaluation and run a tool outside the agent’s budget. Only an explicit, validated `showTrips` call can attach cards. When the agent omits it, the reply remains text-only and an evaluation expecting cards fails presentation.
+[Ticket 19](../../.scratch/trip-search/issues/19-native-execution-middleware.md) removed the fallback that inferred cards from titles and prices. Keep that decision. Missing or invalid references never trigger a card or a retry. If the reply stops early, retain successful updates and cards already received, and explain the interruption.
 
 ## Trade-off
 
-Explicit presentation can add a model round trip. It lets the assistant explore several searches, answer a question with text alone or recommend a hypothetical trip. If a reply stops early, retain any successful updates and cards already received, and explain the interruption.
+Inline selection removes a presentation tool call and lets the assistant explain each choice next to its card. The model can still omit or mistype a reference. The benchmark records the cards actually shown, so a good text answer can still fail a presentation check.

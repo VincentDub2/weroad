@@ -17,6 +17,17 @@ npm run eval:judge -- baseline
 
 The [evaluation campaign](../.scratch/trip-search/evaluation-campaign.md) scores outcomes independently of the scripted regression suite. It checks structured departures in applied updates and cards against the export. The judge considers free text, compromises, evidence quality and presentation. A verified inventory violation overrides a positive judge verdict. Inspect the conversation and tool evidence before acting on the scores.
 
+## Check FAQ answers and citations
+
+Run the [seven targeted conversations](../src/evals/scenarios.ts) separately from the trip benchmark. They cover eight traveler turns, including mixed requests, unsupported questions and a follow-up. Use the same credentials and capture settings as the pilot.
+
+```sh
+LANGFUSE_CAPTURE_CONTENT=true npm run eval:faq -- faq-review
+npm run eval:judge -- faq-review
+```
+
+Check whether each linked article supports the claim and was retrieved during that turn. Look for an honest acknowledgment when evidence is missing. In mixed replies, compare the saved search and visible cards with the traveler’s request. The reports show complete turn latency. They do not measure time to first visible text.
+
 ## Run the full benchmark
 
 Choose a fresh name. The benchmark repeats the three pilot conversations and adds nine cases, for up to 24 traveler turns and 12 judge calls. Each conversation starts independently. A turn that hits an execution limit ends that conversation. The recorder saves the partial attempt and continues with the next case.
@@ -75,7 +86,7 @@ The CLI and JSON `summary.checks` report three outcomes. Each row counts steps t
 | Search state management | 71/71 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
 | Presentation decisions | 10/10 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
 
-Only a successful agent call to `showTrips` can produce `trips_shown`. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without that call. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
+Each valid inline selection produces a cumulative `trips_shown` snapshot. The final snapshot gives the ordered cards, and each card’s `offset` positions it within the answer in the Markdown report. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without an explicit reference. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
 
 Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, it can show Bali while the current search still requires kayaking. Scripted results check the application and grader. Live runs measure the model’s choices.
 

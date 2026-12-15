@@ -1,84 +1,64 @@
-import type { ChatEvent } from "./chat-events";
+import type { ChatEvent, Recommendations } from "./chat-events";
 import type { Faq } from "../faq/search";
 
-function normalize(text: string) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
 export function streamAnswer(
-  question: string,
-  articles: ReadonlyMap<number, Faq>,
+  articles: ReadonlyMap<string, Faq>,
   emit: (event: ChatEvent) => void,
-  tripContext: () => { faqRequested: boolean; tripRequested: boolean; hasTripHistory: boolean },
+  resolveTrip: (ref: string, shown: Recommendations | undefined, offset: number) => Recommendations | undefined,
 ) {
   const sources = new Set<Faq>();
   let pending = "";
-  let hasAnswer = false;
-  let tripReply = false;
+  let offset = 0;
+  let shown: Recommendations | undefined;
+  let selectedRef: string | undefined;
+
+  function send(text: string) {
+    if (!text) return;
+    offset += text.length;
+    emit({ type: "text_delta", text });
+  }
 
   function write(text: string) {
     pending += text;
-    if (!sources.size && !tripReply) {
-      const first = pending.match(/^\s*\[FAQ (\d+)\]\s*/i);
-      const article = first && articles.get(Number(first[1]));
-      if (article && first) {
-        sources.add(article);
-        pending = pending.slice(first[0].length);
-      } else {
-        const scope = tripContext();
-        const unavailable = pending.match(/^\s*\[FAQ unavailable\]\s*/i);
-        const clarification = pending.match(/^\s*\[TRIP\]\s*/i)
-          ?? (scope.tripRequested && pending.match(/^\s*\[Trip card\]\s*/i));
-        if (scope.tripRequested && scope.faqRequested && unavailable) {
-          tripReply = true;
-          pending = pending.slice(unavailable[0].length);
-          emit({ type: "text_delta", text: "I couldn’t verify the FAQ answer. " });
-          hasAnswer = true;
-        } else if (!scope.faqRequested && (clarification || (
-          (scope.tripRequested || scope.hasTripHistory) && !!pending.trim() && !pending.trimStart().startsWith("[")
-        ))) {
-          tripReply = true;
-          if (clarification) pending = pending.slice(clarification[0].length);
-        } else {
-          return;
-        }
+    // Only the unfinished suffix can span chunks. Offsets count visible text.
+    const open = pending.lastIndexOf("[");
+    let split = open > pending.lastIndexOf("]") ? open : pending.length;
+    // Keep a possible citation's leading space so "text [faq:f1]." becomes "text." across chunks.
+    if (pending[split - 1] === " ") split--;
+    const ready = pending.slice(0, split);
+    pending = pending.slice(split);
+    let start = 0;
+    for (const match of ready.matchAll(/\[([^\[\]]*)\]/g)) {
+      const token = match[1];
+      const [, kind, ref] = /^(faq|trip):(.*)$/i.exec(token) ?? [];
+      // Preserve ordinary brackets. Discard malformed controls without resolving them.
+      if (!kind && !/\b(?:faq|trip)\s*:|(?:^|:)r[\da-f]{8}-\d+$|^f\d+$/i.test(token)) continue;
+      const faq = kind?.toLowerCase() === "faq";
+      const end = faq && ready[match.index - 1] === " " ? match.index - 1 : match.index;
+      send(ready.slice(start, end));
+      start = match.index + match[0].length;
+      if (faq) {
+        const article = articles.get(ref);
+        if (article) sources.add(article);
+      } else if (kind) {
+        const next = resolveTrip(ref, shown, offset);
+        if (!next) continue;
+        selectedRef ??= ref;
+        shown = next;
+        emit({ type: "trips_shown", recommendations: shown });
       }
     }
-
-    // The model can cite additional articles. A token can end mid-marker.
-    const open = pending.lastIndexOf("[");
-    const split = open > pending.lastIndexOf("]") ? open : pending.length;
-    const ready = pending.slice(0, split).replace(/ *\[FAQ (\d+)\]/gi, (_, id) => {
-      const article = articles.get(Number(id));
-      if (article) sources.add(article);
-      return "";
-    });
-    pending = pending.slice(split);
-    if (ready) {
-      emit({ type: "text_delta", text: ready });
-      hasAnswer ||= Boolean(ready.trim());
-    }
+    send(ready.slice(start));
   }
 
   function finish() {
-    if (!hasAnswer) {
-      // Without a usable marker, quote the FAQ itself for an exact question
-      // or a substantial phrase found verbatim in a retrieved answer.
-      sources.clear();
-      const quote = normalize(pending);
-      const article = [...articles.values()].find(({ title, body }) =>
-        normalize(title) === normalize(question) ||
-        (quote.split(" ").length >= 5 && normalize(body).includes(quote)),
-      );
-      if (article) sources.add(article);
-      emit({
-        type: "text_delta",
-        text: article?.body ?? "I couldn’t find an answer to that in the WeRoad FAQs.",
-      });
-    }
+    const suffix = pending.trimStart().toLowerCase();
+    const incomplete = /\b(?:faq|trip)\s*:|^\[r[\da-f]{8}-\d*$|^\[f\d+$/.test(suffix) ||
+      ["[trip:", "[faq:"].some(prefix => prefix.startsWith(suffix));
+    if (!suffix || !incomplete) send(pending);
     for (const { title, url } of sources) emit({ type: "source", title, url });
     emit({ type: "done" });
   }
 
-  return { write, finish };
+  return { write, finish, selection: () => selectedRef && shown ? { ref: selectedRef, cards: shown.trips } : undefined };
 }

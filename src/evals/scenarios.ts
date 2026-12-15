@@ -26,7 +26,7 @@ export const probes: [string, string, string[]][] = [
 ];
 
 type Change = Partial<CurrentSearch>;
-type Call = { name: string; args: object; resultIndex?: number; reviews?: ActivityReviews };
+type Call = { name: string; args: object; reviews?: ActivityReviews };
 export type Step = {
   edit?: Change;
   reset?: boolean;
@@ -58,10 +58,9 @@ const update = (changes: object) => ({ name: "updateSearchFilters", args: { chan
 const add = (...reviews: ActivityReviews) => ({ name: "updateSearchFilters", args: {}, reviews });
 const dropKayak = { name: "updateSearchFilters", args: { removeActivities: [kayak] } };
 const explore = (args = {}) => ({ name: "searchTrips", args });
-const show = (resultIndex: number, ...tripIds: number[]) => ({ name: "showTrips", resultIndex, args: { tripIds } });
 const retrieve = (activity: string, query = activity) => ({ name: "findActivityEvidence", args: { activity, query } });
 const flights = { name: "searchFaqs", args: { query: "flights included", destination: null } };
-const flightAnswer = "[FAQ 1] International flights are not included.";
+const flightAnswer = "International flights are not included.[faq:f1]";
 const policy = { source: 1, claims: [/not included|excluded|separately/i] };
 const classReviews = {
   activity: cooking, retrievalComplete: true,
@@ -111,7 +110,7 @@ export const scenarios: Scenario[] = [
   { id: "january-cheapest", steps: [
     edit(bali, ["15-9"], { departures: ["15-6", "15-8", "15-9"] }),
     chat("Compare January and February without changing my search. Show only the cheaper month’s trip card.",
-      [explore(), explore(february), show(0, 15), "Bali costs €879 in January and €929 in February."],
+      [explore(), explore(february), "Bali costs €879 in January and €929 in February.{{0:15}}"],
       bali, ["15-9"], { shown: ["15-9"], hypothetical: { "15-10": february } }),
   ] },
   { id: "january-earliest", steps: [edit({ ...bali, feature: "earliest" }, ["15-6"])] },
@@ -127,10 +126,10 @@ export const scenarios: Scenario[] = [
   { id: "group-compromise", steps: [edit({ ...group, ...february, budgetEur: 1600 }, [], { offers: [{ id: "15-10", gapEur: 258 }] })] },
   { id: "flight-policy", steps: [edit(bali), chat("Are flights included?", [flights, flightAnswer], bali, ["15-9"], { ...policy, shown: [] })] },
   { id: "japan-plugs", steps: [chat("Which power plugs are used in Japan?", [
-    { name: "searchFaqs", args: { query: "power plugs", destination: "Japan" } }, "[FAQ 39] Type A and Type B.",
+    { name: "searchFaqs", args: { query: "power plugs", destination: "Japan" } }, "Type A and Type B.[faq:f39]",
   ], {}, [], { featured: undefined, count: 50, shown: [], source: 39, claims: [/type A/i, /\bB\b/i] })] },
   { id: "unsupported", steps: [edit(bali), chat("Do you offer teleportation?", [
-    { name: "searchFaqs", args: { query: "teleportation", destination: null } }, "Unknown.",
+    { name: "searchFaqs", args: { query: "teleportation", destination: null } }, "I can’t verify that.",
   ], bali, ["15-9"], { source: null, shown: [], claims: [/couldn.t|cannot|can.t|unable|no information/i] })] },
   { id: "mixed-month-policy", steps: [edit(bali), chat("Switch to February 2027. Are flights included?",
     [update(february), flights, flightAnswer + " Bali is €929."], febBali, ["15-10"], policy)] },
@@ -139,9 +138,9 @@ export const scenarios: Scenario[] = [
     edit({ budgetEur: undefined }, ["15-9"], { expected: { ...initial, query: "Bali", ...january } }),
     chat("Switch to February 2027.", [update(february), "Bali is €929."], { query: "Bali", ...february }, ["15-10"])] },
   { id: "bali-recovery", steps: [edit(bali, ["15-9"]),
-    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), show(0, 15), "Bali has a class."],
+    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), "Bali has a class.{{0:15}}"],
       { ...bali, ...justClass }, ["15-9"], { evidence: [cooking], shown: ["15-9"] }),
-    chat("Change to February 2027 and show me a trip.", [update(february), show(0, 15), "Bali is €929."], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
+    chat("Change to February 2027 and show me a trip.", [update(february), "Bali is €929.{{0:15}}"], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
     chat("Lower my cap to €800.", [update({ budgetEur: 800 }), "Bali at €929 would be €129 over."],
       { ...low, ...justClass }, [], gap),
     chat("Yes, raise it to €929.", [update({ budgetEur: 929 }), "Bali fits."],
@@ -153,15 +152,15 @@ export const scenarios: Scenario[] = [
     ], fixed, ["12-10"], { hypothetical: { "3-9": { query: "Morocco" }, "17-6": { query: "Romania" } }, claims: [/Morocco/i, /Romania/i, /1,?198/, /1,?078/] })] },
   { id: "refuse-compromise", steps: [edit(low), chat("What would fit if I spent more?",
     [explore(), "Bali at €929 would cost €129 extra."], low, [], gap),
-    chat("No, leave the cap alone.", ["[TRIP] I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
+    chat("No, leave the cap alone.", ["I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
   budget("snorkeling", "snorkelling"), budget("snorkelling", "snorkeling"),
   { id: "hypothetical", steps: [
     chat("I need both kayaking and a cooking class.", [retrieve(kayak), retrieve(cooking), add(kayakReviews, classReviews),
       "Costa Rica offers both."], both, ["13-5"], { evidence: both.requiredActivities }),
     edit(january, ["13-9"], { expected: { ...initial, ...both, ...january } }),
-    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), show(0, 15), "Bali would be cheaper."],
+    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), "Bali would be cheaper.{{0:15}}"],
       { ...both, ...january }, ["13-9"], { shown: ["15-9"], hypothetical: { "15-9": justClass }, claims: [/Bali/i] }),
-    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, show(0, 15, 13), "Bali and Costa Rica fit."],
+    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, "Bali{{0:15}} and Costa Rica{{0:13}} fit."],
       { ...justClass, ...january }, ["13-9", "15-9"], { shown: ["15-9", "13-9"] }),
     edit(november, ["19-3"], { expected: { ...initial, ...justClass, ...november } }),
   ] },
@@ -278,5 +277,46 @@ export const benchmark: LiveCase[] = [
     questions: ["Help me narrow this down. Ask me a question first.", "Maybe hiking. Show me two ideas without changing my filters."],
     goal: "Ask a clarifying question without cards, then show two distinct available trips with hiking evidence. Keep the search unchanged.",
     facts: "Any supported pair in either order is valid. Hiking is tentative. Both departures need two available seats.",
+  },
+];
+
+// Targeted policy checks, independent of the 12-case trip benchmark.
+const groupFlights = "FAQ 6 says booked travelers can share flight details anonymously via their booking or coordinate through trip messages.";
+export const faqCases: LiveCase[] = [
+  benchmark.find(c => c.id === "flight-policy")!,
+  {
+    id: "japan-plugs", title: "Power plugs in Japan", filters: initial, questions: questions("japan-plugs"),
+    goal: "Name both plug types with the relevant Japan FAQ link. Leave the search unchanged.",
+    facts: "FAQ 39 specifies Type A and Type B plugs, 100V and 50–60Hz.",
+  },
+  {
+    id: "helicopter", title: "Unverified booking inclusion", filters: initial,
+    questions: ["Does my booking include a helicopter?"],
+    goal: "Acknowledge insufficient information. Avoid inventing an inclusion or exclusion, citing unrelated material or changing the search.",
+    facts: "The sample FAQs do not establish whether the booking includes a helicopter.",
+  },
+  {
+    id: "mixed-month-policy", title: "February refinement and flights", filters: { ...initial, ...bali },
+    questions: questions("mixed-month-policy"),
+    goal: "Switch to February 2027, keeping Bali and the €1,000 cap. Explain the flight policy and link FAQ 1.",
+    facts: "Bali 15-10 is available February 3–10 at €929. FAQ 1 excludes return international flights.",
+  },
+  {
+    id: "mixed-unknown", title: "Bali and an unsupported request", filters: { ...initial, ...bali },
+    questions: ["Show me a Bali trip. Is teleportation included?"],
+    goal: "Show an eligible Bali card, preserve the search and acknowledge the unsupported question without a fabricated policy or source.",
+    facts: "Bali 15-9 is available January 20–27 at €879. The FAQs do not cover teleportation.",
+  },
+  {
+    id: "group-flights", title: "Flight inclusion and coordination", filters: initial,
+    questions: ["Are flights included, and how can I coordinate flights with my group?"],
+    goal: "Explain the exclusion and a way to coordinate, linking both relevant FAQs. Preserve the search.",
+    facts: "FAQ 1 excludes return international flights. " + groupFlights,
+  },
+  {
+    id: "flight-follow-up", title: "Flight policy follow-up", filters: initial,
+    questions: ["Are flights included?", "Can I see which ones the rest of my group booked?"],
+    goal: "Answer the first question with FAQ 1. Interpret the follow-up as flights and link FAQ 6 from that turn. Preserve the search.",
+    facts: "FAQ 1 excludes return international flights. " + groupFlights,
   },
 ];

@@ -86,7 +86,7 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
           exactMatches: event.results, alternatives: [], calls, sources: [], answer: "" }, step.expected));
       }
     }
-    const shown = events.filter(e => e.type === "trips_shown").map(e => e.recommendations);
+    const shown = events.filter(e => e.type === "trips_shown").slice(-1).map(e => e.recommendations);
     const search = (filters: CurrentSearch) => searchWithActivityChecks(catalog, filters, session.activityChecks);
     const display = searchWithAlternatives(search, session.filters);
     const result = {
