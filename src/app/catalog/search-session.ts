@@ -2,7 +2,6 @@ import { z } from "zod";
 import { recommendationsSchema, toolResultSchema, type ChatEvent } from "@/lib/agent/chat-events";
 import { chatModels, chatModelSchema } from "@/lib/agent/chat-model";
 import { currentSearchSchema } from "@/lib/agent/search-context";
-import { activityChecksSchema, keepActivityChecks } from "./activity-checks";
 import type { Exclusions } from "./browse";
 import type { CurrentSearch, TripResult } from "./current-search";
 
@@ -30,7 +29,6 @@ export const savedSession = z.object({
   pendingDeletion: z.array(z.uuidv4()).optional(),
   filters: currentSearchSchema,
   model: chatModelSchema,
-  activityChecks: activityChecksSchema.default([]),
   turns: z.array(turnSchema),
   draft: z.string(),
   open: z.boolean(),
@@ -40,23 +38,20 @@ export const savedSession = z.object({
 export type Session = z.infer<typeof savedSession> & { results?: TripResult[]; exclusions?: Exclusions };
 
 export function freshSession(filters: CurrentSearch): Session {
-  return { filters, model: chatModels[0].id, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
+  return { filters, model: chatModels[0].id, turns: [], draft: "", open: false, streaming: false };
 }
 
 export function editSearch(snapshot: Session, changes: Partial<CurrentSearch>): Session {
   const filters = { ...snapshot.filters, ...changes };
-  return {
-    ...snapshot, filters, results: undefined, exclusions: undefined,
-    activityChecks: keepActivityChecks(filters.requiredActivities, snapshot.activityChecks),
-  };
+  return { ...snapshot, filters, results: undefined, exclusions: undefined };
 }
 
 export function applySearchUpdate(snapshot: Session, event: Extract<ChatEvent, { type: "search_updated" }>): Session {
-  return { ...snapshot, filters: event.filters, results: event.results, exclusions: event.exclusions, activityChecks: event.activityChecks ?? [] };
+  return { ...snapshot, filters: event.filters, results: event.results, exclusions: event.exclusions };
 }
 
-export function newChat({ filters, activityChecks, results, exclusions }: Session): Session {
-  return { ...freshSession(filters), activityChecks, results, exclusions, open: true };
+export function newChat({ filters, results, exclusions }: Session): Session {
+  return { ...freshSession(filters), results, exclusions, open: true };
 }
 
 type Turn = Session["turns"][number];

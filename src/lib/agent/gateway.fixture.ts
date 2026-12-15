@@ -1,5 +1,3 @@
-import type { ActivityReviews } from "@/app/catalog/activity-checks";
-
 type ModelRequest = { messages: { role: string; content: string }[] };
 type Delta = Record<string, unknown>;
 
@@ -52,22 +50,4 @@ export function fixtureText(text: string, messages: ModelRequest["messages"]) {
     if (!trip?.ref) throw new Error("Missing fixture trip " + id);
     return trip.ref;
   });
-}
-
-export function fixtureArgs(call: { args: object; reviews?: ActivityReviews }, messages: ModelRequest["messages"]) {
-  if (!call.reviews) return call.args;
-  const outputs = toolOutputs(messages);
-  const addActivities = call.reviews.map(({ activity, retrievalComplete, reviews }) => {
-    const candidates = outputs.filter(o => o.activity === activity).flatMap(o => o.candidates);
-    const evidenceIds = reviews.flatMap(({ tripId, evidence }) => {
-      if (!evidence) return [];
-      const passages = candidates.filter(c => c.tripId === tripId).flatMap(c => c.excerpts);
-      const passage = passages.find(p => p.source === evidence.source && p.text.includes(evidence.text));
-      if (!passage) throw new Error(`Fixture could not find ${activity} evidence for trip ${tripId}`);
-      return [passage.ref];
-    });
-    return { activity, evidenceIds, retrievalComplete,
-      unsupportedTripIds: reviews.filter(r => !r.evidence).map(r => r.tripId) };
-  });
-  return { ...call.args, addActivities };
 }

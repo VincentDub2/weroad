@@ -119,13 +119,13 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
     followReply.current = true;
     const turn = start(question.trim());
     if (!turn) return;
-    const { controller, sessionId, model, currentSearch, continuation, activityChecks } = turn;
+    const { controller, sessionId, model, currentSearch, continuation } = turn;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, model, question: question.trim(), currentSearch, continuation, activityChecks }),
+        body: JSON.stringify({ sessionId, model, question: question.trim(), currentSearch, continuation }),
         signal: controller.signal,
       });
       if (!response.ok) {

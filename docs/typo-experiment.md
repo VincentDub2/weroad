@@ -1,6 +1,6 @@
 # Does typo correction improve activity search?
 
-**Keep BM25 and activity verification in V1.** Correcting two misspelled queries recovered four additional labeled matches with supporting passages across three distinct trips. It also returned three more known misleading candidates and four more trips without labels. The other seven queries produced identical results. These nine examples support testing a suggested spelling after an empty search. They give us too little evidence to silently rewrite traveler queries.
+**Keep BM25 and check the meaning of hits against itinerary evidence.** Correcting two misspelled queries recovered four additional labeled matches with supporting passages across three distinct trips. It also returned three more known misleading candidates and four more trips without labels. The other seven queries produced identical results. These nine examples support testing a suggested spelling after an empty search. They give us too little evidence to silently rewrite traveler queries.
 
 ## Results on 13 December 2026
 
@@ -13,7 +13,7 @@
 | Median retrieval time | 0.092 ms | 0.117 ms |
 | 95th percentile retrieval time | 0.413 ms | 0.461 ms |
 
-The denominator counts query and trip pairs. A candidate counts once per query, even when several passages mention the activity. A supporting passage must also match the labeled source and text in the three excerpts returned for that trip. A retrieval false positive means the candidate needs to be ruled out during verification. The experiment makes no traveler-facing recommendations.
+The denominator counts query and trip pairs. A candidate counts once per query, even when several passages mention the activity. A supporting passage must also match the labeled source and text in the three excerpts returned for that trip. A retrieval false positive means the candidate needs to be ruled out by the assistant. The experiment makes no traveler-facing recommendations.
 
 | First query | Candidate hits, BM25 → corrected | Supported hits, BM25 → corrected | Known negatives returned, BM25 → corrected |
 | --- | ---: | ---: | ---: |
@@ -37,7 +37,7 @@ Both methods found **22/22** labeled candidates with supporting evidence after r
 
 ## Method and limits
 
-Both methods use the [same nine probes](../src/evals/scenarios.ts), the same 50 trips on 16 October 2026 and the [production activity lookup](../src/lib/agent/activity-evidence.ts) before departure filtering. Each query inherits its probe's target activity. For example, `cooking show` tests misleading matches when seeking a cooking class.
+Both methods use the [same nine probes](../src/evals/scenarios.ts), the same 50 trips on 16 October 2026 and the [catalog index](../src/app/catalog/retrieval.ts) before departure filtering. Each query inherits its probe's target activity. For example, `cooking show` tests misleading matches when seeking a cooking class.
 
 The [offline corrector](../src/evals/typos.ts) builds its vocabulary from trip overviews and itinerary days without using labels. It replaces an unknown alphabetic token only when exactly one catalog word is one insertion, deletion or substitution away. Both words must have at least four letters. Ambiguous words stay unchanged. For example, `clash` is one substitution from both `class` and `crash`.
 

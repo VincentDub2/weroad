@@ -6,7 +6,7 @@ import { applySearchChanges, searchChangesSchema } from "@/lib/agent/search-cont
 import { defaultLimits } from "@/lib/agent/agent";
 import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
 import { normalized, sameSearch } from "./grade";
-import { estimate, replay } from "./runner";
+import { estimate } from "./runner";
 import { initial, scenarios, type Step } from "./scenarios";
 import type { Usage } from "./turn";
 
@@ -29,34 +29,26 @@ type Turn = {
 type Trial = { id: string; strategy: Strategy; turns: Turn[] };
 
 // Use the scripted tool proposals as a perfect parser, independent of the grading labels.
-function scriptedChanges(steps: Step[], question: string, activities: string[]) {
+function scriptedChanges(steps: Step[], question: string) {
   const script = steps.find(step => step.question === question)?.script;
   const update = script?.find(call => typeof call !== "string" && call.name === "updateSearchFilters");
   if (!update || typeof update === "string") return {};
-  const { changes, removeActivities } = update.args as { changes?: unknown; removeActivities?: string[] };
-  const result = searchChangesSchema.parse(changes ?? {});
-  if (update.reviews || removeActivities) {
-    const active = new Set(activities);
-    for (const name of removeActivities ?? []) active.delete(name);
-    for (const { activity } of update.reviews ?? []) active.add(activity);
-    result.requiredActivities = active.size ? [...active] : null;
-  }
-  return result;
+  return searchChangesSchema.parse((update.args as { changes: unknown }).changes);
 }
 
-function simulate(steps: Step[], history: Entry[], question: string, strategy: Strategy, current: CurrentSearch) {
-  if (strategy === "C") return scriptedChanges(steps, question, current.requiredActivities ?? []);
+function simulate(steps: Step[], history: Entry[], question: string, strategy: Strategy) {
+  if (strategy === "C") return scriptedChanges(steps, question);
   const changes: Partial<CurrentSearch> = {};
   for (const entry of history) {
-    Object.assign(changes, "edit" in entry ? entry.edit : scriptedChanges(steps, entry.question, changes.requiredActivities ?? []));
+    Object.assign(changes, "edit" in entry ? entry.edit : scriptedChanges(steps, entry.question));
   }
-  return { ...changes, ...scriptedChanges(steps, question, changes.requiredActivities ?? []) };
+  return { ...changes, ...scriptedChanges(steps, question) };
 }
 
 const instructions = `Track trip search filters as of ${initial.referenceDate}. Return only a JSON object.
-Allowed fields: query (destination), from and to (inclusive YYYY-MM-DD, full month if specified), budgetEur (number), partySize (default 1), requiredActivities (array of mandatory experiences, use the traveler's words).
+Allowed fields: query (destination), from and to (inclusive YYYY-MM-DD, full month if specified), budgetEur (number), partySize (default 1).
 Apply accepted changes only. A hypothetical question does not change the search.
-A supplied requiredActivities list replaces the whole list. Preserve unrelated constraints.`;
+Keep requested experiences outside page filters. Preserve unrelated constraints.`;
 const prompts = {
   A: instructions + `
 Reconstruct the complete search from the chronological history and new question. Each manual edit replaces the named fields and null removes a field. Omit cleared or unset fields. Include all active filters.`,
@@ -99,12 +91,9 @@ async function requestState(gateway: Gateway, strategy: Strategy, history: Entry
   }
 }
 
-// Track activities individually so removing one cannot hide the loss of another.
 function constraints(search: CurrentSearch) {
-  const { requiredActivities, ...fields } = normalized(search);
-  const values = new Map<string, unknown>(Object.entries(fields));
+  const values = new Map<string, unknown>(Object.entries(normalized(search)));
   values.delete("referenceDate");
-  for (const activity of requiredActivities ?? []) values.set("activity:" + activity, true);
   return values;
 }
 
@@ -127,7 +116,7 @@ async function replayState({ id, steps }: typeof scenarios[number], strategy: St
     if (step.question) {
       const result = gateway
         ? await requestState(gateway, strategy, history, session.filters, step.question)
-        : { proposed: simulate(steps, history, step.question, strategy, session.filters), usage: null };
+        : { proposed: simulate(steps, history, step.question, strategy), usage: null };
       usage = result.usage;
       status = result.status;
       const changes = searchChangesSchema.safeParse(result.proposed);
@@ -193,8 +182,6 @@ export async function compareState(selection = "all", live = false) {
   const apiKey = live ? gatewayKey() : undefined;
   if (live && !apiKey) throw new Error("Missing AI_GATEWAY_API_KEY");
   const gateway = apiKey ? gatewayOptions(apiKey, { streamUsage: true }) : undefined;
-  // This labeled control has only manual edits and reset. Neither strategy runs a model.
-  const control = selection === "all" ? await replay(scenarios.find(s => s.id === "partial")!) : undefined;
   const trials: Trial[] = [];
   for (const [index, scenario] of selected.entries()) {
     // Alternate which strategy runs first to spread warm-up effects.
@@ -208,6 +195,6 @@ export async function compareState(selection = "all", live = false) {
     revisions: Object.fromEntries(["state.ts", "runner.ts", "grade.ts", "scenarios.ts"].map(file => [
       file, createHash("sha256").update(readFileSync(new URL(file, import.meta.url))).digest("hex").slice(0, 12),
     ])),
-    control, trials, ...summarizeState(trials),
+    trials, ...summarizeState(trials),
   };
 }

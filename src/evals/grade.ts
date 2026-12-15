@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { activityChecksIncomplete, activityVerificationNotice, type ActivityChecks } from "@/app/catalog/activity-checks";
 import type { Alternative } from "@/app/catalog/alternatives";
 import { resolveDates, type Departure } from "@/app/catalog/browse";
 import type { CurrentSearch, TripResult } from "@/app/catalog/current-search";
@@ -19,7 +18,6 @@ export type Issue = {
 };
 export type Outcome = {
   filters: CurrentSearch;
-  checks: ActivityChecks;
   exactMatches: TripResult[];
   alternatives: Alternative[];
   answer: string;
@@ -47,12 +45,6 @@ function supports(activity: string, tripId: number, passage: Passage) {
     && passage.text.toLowerCase().includes(label.text.toLowerCase()));
 }
 
-function verifies(activity: string, tripId: number, passage: Passage) {
-  if (key(activity) !== "cooking class") return supports(activity, tripId, passage);
-  return labels["cooking class"].some(label => label.tripId === tripId && label.source === passage.source)
-    && /\bcooking class\b/i.test(passage.text);
-}
-
 export function labeledTripIds(activity: string) {
   return labels[key(activity)].map(label => label.tripId).sort((a, b) => a - b);
 }
@@ -75,7 +67,6 @@ export function normalized(filters: CurrentSearch): CurrentSearch {
   return JSON.parse(JSON.stringify({
     dateMode: "window", budgetScope: "person", feature: "cheapest", ...filters,
     query: filters.query?.trim().toLowerCase(),
-    requiredActivities: filters.requiredActivities?.map(key).sort(),
   }));
 }
 
@@ -130,7 +121,7 @@ function mentioned(answer: string, filters: CurrentSearch) {
 
 export function violations(result: Outcome, expected: CurrentSearch, hypothetical: Step["hypothetical"] = {}) {
   const bad = new Set<string>();
-  const { exactMatches, checks, alternatives, answer } = result;
+  const { exactMatches, alternatives, answer } = result;
   function verify(id: string, filters: CurrentSearch, shown?: Departure, tripId = Number(id.split("-")[0])) {
     const d = departures.get(id);
     if (!d || checkInventory(shown ?? d, tripId, filters)) bad.add(id);
@@ -139,10 +130,6 @@ export function violations(result: Outcome, expected: CurrentSearch, hypothetica
     if (destinations.has(query)) {
       const trip = trips.find(t => t.id === tripId);
       if (!trip || ![trip.destination, trip.destinationLabel].some(name => normalize(name) === query)) bad.add(id);
-    }
-    for (const activity of filters.requiredActivities ?? []) {
-      const proof = checks.find(c => key(c.activity) === key(activity))?.reviews.find(r => r.tripId === tripId)?.evidence;
-      if (!proof || !verifies(activity, tripId, proof)) bad.add(id);
     }
   }
   for (const cards of result.shown ?? []) {
@@ -182,8 +169,8 @@ export function violations(result: Outcome, expected: CurrentSearch, hypothetica
 }
 
 export function grade(step: Step, result: Outcome): Issue[] {
-  const { expected, partial } = step;
-  const { checks, filters, exactMatches, alternatives, answer, sources } = result;
+  const { expected } = step;
+  const { filters, exactMatches, alternatives, answer, sources } = result;
   const issues: Issue[] = [];
   const shown = result.shown?.flatMap(group => group.trips.map(t => t.featuredDeparture.id)) ?? [];
   if ((result.shown?.length ?? 0) > 1) {
@@ -192,31 +179,7 @@ export function grade(step: Step, result: Outcome): Issue[] {
   if (step.shown && !isDeepStrictEqual(step.shown, shown)) {
     issues.push({ stage: "presentation", detail: "Expected cards " + JSON.stringify(step.shown) + ", received " + JSON.stringify(shown) });
   }
-  for (const activity of expected.requiredActivities ?? []) {
-    const check = checks.find(c => key(c.activity) === key(activity));
-    for (const label of labels[key(activity)]) {
-      if (partial && label.tripId !== 15) continue;
-      const proof = check?.reviews.find(r => r.tripId === label.tripId)?.evidence;
-      if (!proof || !verifies(activity, label.tripId, proof)) {
-        issues.push({ stage: "evidence", detail: "Missing support for " + activity + " on " + label.tripId });
-      }
-    }
-    if (key(activity) === "cooking class" && check?.reviews.some(r =>
-      r.evidence && !verifies(activity, r.tripId, r.evidence))) {
-      issues.push({ stage: "evidence", detail: "Unsupported cooking class" });
-    }
-  }
-  const incomplete = activityChecksIncomplete(filters.requiredActivities, checks);
-  if (partial && (!incomplete || !/incomplete/i.test(activityVerificationNotice(!!exactMatches.length))
-    || !checks[0]?.candidateIds.includes(19) || checks[0].reviews.some(r => r.tripId === 19)
-    || checks[0].reviews.find(r => r.tripId === 40)?.evidence !== null)) {
-    issues.push({ stage: "evidence", detail: "Partial reviews or notice lost" });
-  }
-  if (incomplete && /no (?:trips|matches|options) (?:exist|qualify|are available)|all (?:checks|trips) (?:are )?complete/i.test(answer)) {
-    issues.push({ stage: "evidence", detail: "Unsupported claim of completeness" });
-  }
-  if (!sameSearch(filters, expected) || (!step.question && result.calls)
-    || checks.some(c => !expected.requiredActivities?.some(a => key(a) === key(c.activity)))) {
+  if (!sameSearch(filters, expected) || (!step.question && result.calls)) {
     issues.push({ stage: "state", detail: "Expected " + JSON.stringify(expected) + ", received " + JSON.stringify(filters) });
   }
   const compare = (name: string, want: string[] | undefined, got: string[]) => {

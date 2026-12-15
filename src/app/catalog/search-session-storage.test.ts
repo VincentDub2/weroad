@@ -50,12 +50,11 @@ test("pre-checkpoint snapshots retain the search without replaying the old chat"
   assert.deepEqual(migrated, { ...freshSession(snapshot.filters), open: true });
 });
 
-test("New chat retains the search, activity evidence and results and discards queued text", t => {
+test("New chat retains the search and results and discards queued text", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const filters = { partySize: 2, referenceDate: "2026-10-16", requiredActivities: ["hiking"] };
-  const activityChecks = [{ activity: "hiking", candidateIds: [1], reviews: [{ tripId: 1, evidence: null }] }];
+  const filters = { partySize: 2, referenceDate: "2026-10-16" };
   const current = {
-    ...freshSession(filters), activityChecks, results: [], exclusions: {}, draft: "old draft",
+    ...freshSession(filters), results: [], exclusions: {}, draft: "old draft",
     sessionId: crypto.randomUUID(), turns: [{ question: "Old", answer: "Old reply", sources: [] }],
     streaming: true,
   };
@@ -68,7 +67,7 @@ test("New chat retains the search, activity evidence and results and discards qu
   assert.equal(next.exclusions, current.exclusions);
   writer.save(next);
   t.mock.timers.tick(1000);
-  assert.deepEqual(loadSession(storage), { ...freshSession(filters), activityChecks, open: true });
+  assert.deepEqual(loadSession(storage), { ...freshSession(filters), open: true });
 });
 
 test("the model stays with the chat across reloads and older snapshots default to Max", () => {

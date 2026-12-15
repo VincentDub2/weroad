@@ -41,7 +41,7 @@ export function SearchAlternatives({ filters, search, update }: {
 
   return (
     <div className="catalog-empty">
-      <h3>{filters.requiredActivities?.length ? "No verified matches" : "No trips match your search"}</h3>
+      <h3>No trips match your search</h3>
       {alternatives.length > 0 && !dismissed ? (
         <>
           <p>These departures are available with one change to your search.</p>
@@ -76,7 +76,7 @@ export function SearchAlternatives({ filters, search, update }: {
             Keep current search
           </Button>
         </>
-      ) : (!filters.requiredActivities?.length || dismissed) && (
+      ) : (
         <p role={dismissed ? "status" : undefined}>
           {dismissed ? "Your search is unchanged."
             : nextStep(search, filters)}

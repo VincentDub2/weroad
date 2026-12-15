@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { activityChecksIncomplete, activityNamesSchema, type ActivityChecks } from "@/app/catalog/activity-checks";
 import { resolveDates } from "@/app/catalog/browse";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 
 // Expose effective defaults and cleared filters only in the model's view.
-export function modelSearchContext(filters: CurrentSearch, checks: ActivityChecks, exactMatchCount: number) {
+export function modelSearchContext(filters: CurrentSearch, availableTripCount: number) {
   const { from, to } = resolveDates(filters);
   return {
     referenceDate: filters.referenceDate,
@@ -18,10 +17,7 @@ export function modelSearchContext(filters: CurrentSearch, checks: ActivityCheck
     budgetScope: filters.budgetScope ?? "person",
     mood: filters.mood ?? null,
     feature: filters.feature ?? "cheapest",
-    requiredActivities: filters.requiredActivities ?? [],
-    exactMatchCount,
-    activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
-    activityChecks: checks,
+    availableTripCount,
   };
 }
 
@@ -39,7 +35,6 @@ const preferences = {
 
 export const currentSearchSchema = z.strictObject({
   query: query.optional(),
-  requiredActivities: activityNamesSchema.optional(),
   from: date.optional(),
   to: date.optional(),
   budgetEur: budget.optional(),
@@ -50,7 +45,6 @@ export const currentSearchSchema = z.strictObject({
 
 export const searchChangesSchema = z.strictObject({
   query: query.trim().min(1).nullable(),
-  requiredActivities: activityNamesSchema.nullable(),
   from: date.nullable(),
   to: date.nullable(),
   budgetEur: budget.nullable(),

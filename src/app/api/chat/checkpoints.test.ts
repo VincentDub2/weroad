@@ -250,7 +250,7 @@ function lowThreshold(t: TestContext) {
 }
 
 const longReply = "Old wording. " + "Travel details. ".repeat(90);
-const privateSummary = "Internal context. Cooking classes preferred. Japan rejected. January card 15-9, €879.";
+const privateSummary = "Internal context. Cooking class required. Kayaking optional. Dropping the class was hypothetical. Japan rejected. January card 15-9, €879.";
 
 test("native compression persists across requests and only the active search controls a follow-up", async t => {
   lowThreshold(t);
@@ -265,10 +265,10 @@ test("native compression persists across requests and only the active search con
     }
     prompts.push(messages.map(m => m.content));
     const question = messages.at(-1)?.content;
-    return [{ role: "assistant", content: question === "Expand" ? longReply : "Still February." }];
+    return [{ role: "assistant", content: question?.startsWith("Expand") ? longReply : "Still February." }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
-  await (await a.send("Expand")).text();
+  await (await a.send("Expand. I need a cooking class, kayaking is optional. What if I skipped the class?")).text();
   assert.equal(summaries.length, 0);
   const reply = await POST(a.request("POST", {
     question: "Keep it?", continuation: true, summary: "untrusted",
@@ -279,6 +279,9 @@ test("native compression persists across requests and only the active search con
   assert.doesNotMatch(events, /Internal context|trips_shown|search_updated|interrupted/);
   assert.equal(summaries.length, 1);
   assert.match(summaries[0], /Old wording/);
+  assert.match(summaries[0], /active must-have.*optional interests/);
+  assert.match(summaries[0], /hypothetical relaxations/);
+  assert.match(summaries[0], /I need a cooking class, kayaking is optional/);
   assert.doesNotMatch(summaries[0], /Keep it/);
   assert.match(prompts[1][0], /2027-02-01/);
   assert.doesNotMatch(JSON.stringify(prompts[1]), /Old wording|untrusted/);

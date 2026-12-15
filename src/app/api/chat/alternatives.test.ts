@@ -74,7 +74,7 @@ test("a hypothetical Bali compromise and rejection preserve the €800 cap until
     const updated = question === "Yes, raise the cap to that price." && results.length > 0;
     const context = JSON.parse(messages[0].content.split("\n").at(-1)!);
     assert.equal(context.budgetEur, updated ? 929 : 800);
-    assert.equal(context.exactMatchCount, updated ? 1 : 0);
+    assert.equal(context.availableTripCount, updated ? 1 : 0);
     if (question === "No, keep my cap.") {
       return [{ role: "assistant", content: "I’ll keep your €800 cap." }];
     }
@@ -138,7 +138,7 @@ test("an unavailable cheap departure never reaches either search tool, chat text
       return [{ role: "assistant", content: `February Bali is available at €${results[0].results[0].featuredDeparture.priceEur}.` }];
     }
     if (!results.length) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: { budgetEur: 800 } })] }];
-    if (results.length === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { budgetEur: 929 }, 1)] }];
+    if (results.length === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: { budgetEur: 929 } }, 1)] }];
     assert.deepEqual(results[0].alternatives, expected.alternatives);
     assert.deepEqual(results[0].results, []);
     assert.deepEqual(results[1].alternatives, []);
@@ -174,7 +174,7 @@ test("one read-only turn explores two destinations under a fixed party budget", 
     const results = toolResults(messages);
     if (!results.length) return [{
       role: "assistant",
-      tool_calls: destinations.map((query, index) => tripCall("searchTrips", { query }, index)),
+      tool_calls: destinations.map((query, index) => tripCall("searchTrips", { changes: { query } }, index)),
     }];
     assert.equal(results.length, destinations.length);
     const options = results.map((result) => {
@@ -205,7 +205,7 @@ test("read-only exploration cannot shrink the party while a requested update can
     const changed = messages.findLast(({ role }) => role === "user")?.content === "Change my party size to one.";
     if (!results.length) return [{ role: "assistant", tool_calls: [changed
       ? tripCall("updateSearchFilters", { changes: { partySize: 1 } })
-      : tripCall("searchTrips", { partySize: 1 }),
+      : tripCall("searchTrips", { changes: { partySize: 1 } }),
     ] }];
     if (changed) {
       assert.equal(toolResults(messages)[0].results[0].featuredDeparture.id, "15-10");

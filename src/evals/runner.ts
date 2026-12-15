@@ -1,15 +1,14 @@
 import { MemorySaver } from "@langchain/langgraph";
 import { revision } from "./pilot";
-import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
 import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
-import { findActivityCandidates } from "@/lib/agent/activity-evidence";
+import { retrieveActivity } from "./typos";
 import { defaultLimits } from "@/lib/agent/agent";
 import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
 import { systemPrompt } from "@/lib/agent/prompt";
-import { grade, key, offerLabel, recall, sameSearch, violations, type Issue } from "./grade";
+import { grade, offerLabel, recall, sameSearch, violations, type Issue } from "./grade";
 import { initial, probes, scenarios } from "./scenarios";
 import { play, type TrialOptions, type Usage } from "./turn";
 
@@ -41,7 +40,7 @@ function misses(scores: Turn["recall"]): Issue[] {
 
 function probe([id, activity, queries]: typeof probes[number]): Trial {
   const start = performance.now();
-  const scores = [recall(activity, queries.map(findActivityCandidates))];
+  const scores = [recall(activity, queries.map(q => retrieveActivity(q, "bm25").results))];
   return { id, skippedSteps: 0, turns: [{
     action: queries.join(" → "), ms: elapsed(start), calls: 0, usage: null, featured: [], offers: [],
     recall: scores, issues: misses(scores),
@@ -60,9 +59,8 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
       thread = { id: crypto.randomUUID(), saver: new MemorySaver() };
     }
     if (step.edit) session = editSearch(session, step.edit);
-    if (step.seed) session.activityChecks = structuredClone(step.seed);
-    const { events, searches, explored, calls, usage, limits, providerError } = await play(step, {
-      filters: session.filters, checks: session.activityChecks, thread,
+    const { events, explored, calls, usage, limits, providerError } = await play(step, {
+      filters: session.filters, thread,
     }, options);
     const interruption = events.find(e => e.type === "interrupted")?.reason;
     const issues: Issue[] = [];
@@ -71,8 +69,6 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
       issues.push({ stage: providerError && interruption === "provider" ? "provider" : "application",
         detail: interruption ?? "Expected interruption missing" });
     }
-    const scores = failed ? [] : (step.evidence ?? []).map(activity => recall(activity, searches.get(key(activity)) ?? []));
-    issues.push(...misses(scores));
     const sources = events.filter(e => e.type === "source");
     const answer = events.filter(e => e.type === "text_delta").map(e => e.text).join("");
     const updates = events.filter(e => e.type === "search_updated");
@@ -82,15 +78,14 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     for (const event of updates) {
       session = applySearchUpdate(session, event);
       if (event !== updates.at(-1)) {
-        issues.push(...violations({ filters: event.filters, checks: session.activityChecks,
+        issues.push(...violations({ filters: event.filters,
           exactMatches: event.results, alternatives: [], calls, sources: [], answer: "" }, step.expected));
       }
     }
     const shown = events.filter(e => e.type === "trips_shown").slice(-1).map(e => e.recommendations);
-    const search = (filters: CurrentSearch) => searchWithActivityChecks(catalog, filters, session.activityChecks);
-    const display = searchWithAlternatives(search, session.filters);
+    const display = searchWithAlternatives(catalog, session.filters);
     const result = {
-      filters: session.filters, checks: session.activityChecks, explored, shown, calls, answer, sources: sources.map(e => e.url),
+      filters: session.filters, explored, shown, calls, answer, sources: sources.map(e => e.url),
       exactMatches: session.results ?? display.exactMatches, alternatives: display.alternatives,
     };
     if (failed) {
@@ -99,7 +94,7 @@ export async function replay({ id, steps }: typeof scenarios[number], options: T
     } else issues.push(...grade(step, result));
     turns.push({
       action: step.question ?? (step.reset ? "Reset" : "Manual edit"), ms: elapsed(start),
-      filters: session.filters, updates: updates.length, calls, usage, limits: step.question ? limits : undefined, interruption, recall: scores, issues,
+      filters: session.filters, updates: updates.length, calls, usage, limits: step.question ? limits : undefined, interruption, recall: [], issues,
       shown: shown.flatMap(group => group.trips.map(t => t.featuredDeparture.id)), expectedCards: step.shown,
       featured: result.exactMatches.map(t => t.featuredDeparture.id).sort(), offers: result.alternatives.map(offerLabel),
     });

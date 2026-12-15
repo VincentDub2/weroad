@@ -7,11 +7,11 @@ const initial = { partySize: 1, referenceDate: "2026-10-16" };
 test("badges show the current search without simulation settings or defaults", () => {
   assert.deepEqual(searchBadges(initial), []);
   assert.deepEqual(searchBadges({
-    ...initial, query: " Bali ", partySize: 2, mood: "relax", requiredActivities: ["cooking class"],
+    ...initial, query: " Bali ", partySize: 2, mood: "relax",
     relativeDates: "next-month", budgetEur: 1000, budgetScope: "party",
   }), [
     "“Bali”", "Prefer relaxation", "Travel window · 1 Nov 2026 – 30 Nov 2026",
-    "2 travelers", "Up to €1,000 total", "Must include cooking class",
+    "2 travelers", "Up to €1,000 total",
   ]);
   assert.deepEqual(searchBadges({ ...initial, dateMode: "departure", from: "2027-01-01", budgetEur: 0 }),
     ["Departure · from 1 Jan 2027", "Up to €0 per person"]);

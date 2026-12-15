@@ -8,7 +8,7 @@ function budgetLabel({ budgetEur, budgetScope }: CurrentSearch) {
 }
 
 export function searchBadges(filters: CurrentSearch) {
-  const { query, mood, partySize, requiredActivities } = filters;
+  const { query, mood, partySize } = filters;
   const { from, to } = resolveDates(filters);
   const date = (value: string) => format(parseISO(value), "d MMM yyyy");
   const budget = budgetLabel(filters);
@@ -21,7 +21,6 @@ export function searchBadges(filters: CurrentSearch) {
   }
   if (partySize > 1) badges.push(`${partySize} travelers`);
   if (budget) badges.push(`Up to ${budget}`);
-  for (const activity of requiredActivities ?? []) badges.push(`Must include ${activity}`);
   return badges;
 }
 

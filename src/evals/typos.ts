@@ -1,8 +1,7 @@
 import { cookingClassCases } from "@/app/catalog/cooking-class-cases";
-import { tripPassages } from "@/app/catalog/retrieval";
+import { createTripIndex, tripPassages } from "@/app/catalog/retrieval";
 import { trips } from "@/app/catalog/sample-catalog";
 import { tokenize } from "@/lib/bm25";
-import { findActivityCandidates } from "@/lib/agent/activity-evidence";
 import { labeledTripIds, recall } from "./grade";
 import { initial, probes } from "./scenarios";
 
@@ -41,9 +40,11 @@ const classNegatives = [...new Set([
 
 type Method = "bm25" | "corrected";
 
+const retrieve = createTripIndex(trips);
+
 export function retrieveActivity(input: string, method: Method) {
   const query = method === "bm25" ? input : correct(input);
-  return { query, results: findActivityCandidates(query) };
+  return { query, results: Array.from(retrieve(query), ([tripId, { excerpts }]) => ({ tripId, excerpts: excerpts.slice(0, 3) })) };
 }
 
 function score(activity: string, searches: ReturnType<typeof retrieveActivity>[], positives: number[], negatives: number[]) {

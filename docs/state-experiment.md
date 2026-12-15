@@ -2,7 +2,9 @@
 
 A traveler sets a €900 cap in chat, removes it on the page and then asks for February. The correct result keeps Bali, switches to 1–28 February 2027 and leaves the cap empty. Restoring €900 would hide the eligible €929 departure.
 
-## Reproduce the comparison
+## Run the comparison today
+
+The original figures below include the former activity filters. Since [ticket 35](../.scratch/trip-search/issues/35-keyword-search.md), this command measures standard page filters only. The [live benchmark](local-evaluations.md#run-the-full-benchmark) evaluates experiences in chat.
 
 Use Node.js 24 and the [local setup](../README.md#run-locally). The offline command replays all five conversations with scripted filter proposals and no credentials. It checks the experiment and grading logic. Its timings measure local code only and its token counts are unknown.
 
@@ -27,17 +29,17 @@ Each report includes the model, prompt hash, source hashes for the runner, grade
 | A · Reconstruct | Ordered conversation with manual edits interleaved. An explicit `null` records a removal. | Validate the complete proposal against a fresh search with one traveler and the sample date. |
 | C · Application-managed | The current search plus the same previous questions and replies. | Validate the proposed changes and merge them into the current search using the application's rules. |
 
-The [runner](../src/evals/state.ts) starts each conversation and strategy in a clean session on 16 October 2026. It alternates which strategy goes first. Manual edits apply locally without a model call. Each strategy receives the same [labeled questions](../src/evals/scenarios.ts) and fixed past replies, even if an earlier prediction differed. The model never receives expected filters or future turns. A shared, offline four-step control checks partial activity evidence across manual edits and reset.
+The [runner](../src/evals/state.ts) starts each conversation and strategy in a clean session on 16 October 2026. It alternates which strategy goes first. Manual edits apply locally without a model call. Each strategy receives the same [labeled questions](../src/evals/scenarios.ts) and fixed past replies, even if an earlier prediction differed. The model never receives expected filters or future turns.
 
-Since the original run, [ticket 16](../.scratch/trip-search/issues/16-conversational-trip-cards.md) has added explicit card requests to some shared questions. Reruns use the revised wording with the same filter labels.
+Since the original run, [ticket 16](../.scratch/trip-search/issues/16-conversational-trip-cards.md) has added explicit card requests to some shared questions. Reruns use the revised wording and current page filters.
 
 The comparison isolates filter decisions. It excludes retrieval, activity verification, free-form reply generation and the production tool loop. The [full evaluation suite](local-evaluations.md) covers those behaviors separately.
 
 ## Scoring
 
-- **Exact** means the resulting search matches the label after the existing grader normalizes defaults, case, activity ordering and the two spellings of snorkeling.
-- **Forgotten** counts turns that lose or alter a previously satisfied constraint that should stay unchanged. Activities are checked individually.
-- **Restored** counts turns that bring back a previously present field or activity that was absent before the turn and should remain absent. A turn can have both errors. Getting a newly requested value wrong also fails exact matching.
+- **Exact** means the resulting search matches the label after the existing grader normalizes defaults and case.
+- **Forgotten** counts turns that lose or alter a previously satisfied constraint that should stay unchanged.
+- **Restored** counts turns that bring back a previously present field that was absent before the turn and should remain absent. A turn can have both errors. Getting a newly requested value wrong also fails exact matching.
 - **Invalid and provider failures** fail the turn and are reported separately from semantic errors. The last valid search remains in place and the next labeled action still runs.
 - **Usage and time** cover chat turns only. Missing usage on any call leaves the aggregate unknown. The [evaluation cost settings](local-evaluations.md#run-a-live-trial) enable USD estimates when usage is complete. Latency measures elapsed time through receipt and validation of the response, including the network.
 

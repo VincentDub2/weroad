@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { chatModelSchema } from "@/lib/agent/chat-model";
 import type { ChatEvent } from "@/lib/agent/chat-events";
-import { activityKey } from "./activity-checks";
 import type { CurrentSearch } from "./current-search";
 import {
   applySearchUpdate, applyTurnEvent, newChat, editSearch, freshSession, interruptedMessage, type Session,
@@ -54,13 +53,6 @@ export function useSearchSession(initial: CurrentSearch) {
   function update(changes: Partial<CurrentSearch>) {
     stop();
     save(editSearch(current.current, changes));
-  }
-
-  function removeActivity(activity: string) {
-    const requiredActivities = current.current.filters.requiredActivities?.filter(
-      name => activityKey(name) !== activityKey(activity),
-    );
-    update({ requiredActivities: requiredActivities?.length ? requiredActivities : undefined });
   }
 
   const [cleaning, setCleaning] = useState(false);
@@ -133,7 +125,6 @@ export function useSearchSession(initial: CurrentSearch) {
     });
     return {
       controller, sessionId, model: snapshot.model, continuation: Boolean(snapshot.sessionId), currentSearch: snapshot.filters,
-      activityChecks: snapshot.activityChecks,
     };
   }
 
@@ -154,7 +145,7 @@ export function useSearchSession(initial: CurrentSearch) {
   }
 
   return {
-    session, update, removeActivity, start, stop, finish, receive,
+    session, update, start, stop, finish, receive,
     reset: () => clearConversation(true),
     newChat: () => clearConversation(false),
     retryDeletion: () => deleteRetired(),

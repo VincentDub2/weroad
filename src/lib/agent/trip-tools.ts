@@ -2,20 +2,19 @@ import { tool } from "langchain";
 import { z } from "zod";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { browseTrips, type Exclusions } from "@/app/catalog/browse";
-import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
+import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
-import {
-  activityChecksIncomplete, activityNameSchema,
-  keepActivityChecks, searchWithActivityChecks, type ActivityChecks,
-} from "@/app/catalog/activity-checks";
-import { activityAdditionSchema, activityEvidenceForTurn, mergeActivityChecks } from "./activity-evidence";
+import { createTripIndex } from "@/app/catalog/retrieval";
 import { timeTool, type EmitChatEvent, type Recommendations, type ToolResult } from "./chat-events";
 import { applySearchChanges, modelSearchContext, searchChangesSchema } from "./search-context";
 
-const searchCatalog = createTripSearch(trips);
+const retrieve = createTripIndex(trips);
+const searchCatalog = createTripSearch(trips, retrieve);
+const keywordsSchema = z.array(z.string().trim().min(1).max(100)).max(10).optional();
+const searchHelp = "Pass one keyword or phrase per experience in keywords, separate from the page query. availableTripCount counts page matches before keywords. Hits are possible matches. Read the excerpts. Set changes.feature explicitly for cheapest or earliest across trips. Null clears an optional filter.";
 
 // Report the changed dimensions, never the model's raw tool arguments.
-function changedFields(before: CurrentSearch, after: CurrentSearch, reviewed = false) {
+function changedFields(before: CurrentSearch, after: CurrentSearch) {
   const fields: NonNullable<ToolResult["fields"]> = [];
   if (before.query !== after.query) fields.push("query");
   if (before.from !== after.from || before.to !== after.to || before.relativeDates !== after.relativeDates
@@ -24,79 +23,76 @@ function changedFields(before: CurrentSearch, after: CurrentSearch, reviewed = f
   if (before.partySize !== after.partySize) fields.push("travelers");
   if (before.mood !== after.mood) fields.push("mood");
   if (before.feature !== after.feature) fields.push("ordering");
-  if (JSON.stringify(before.requiredActivities) !== JSON.stringify(after.requiredActivities)) fields.push("activities");
-  if (reviewed) fields.push("evidence");
   return fields;
-}
-
-function summarize(trips: TripResult[]) {
-  return trips.slice(0, 3).map(({ id, title, featuredDeparture, excerpts, activityEvidence }) => ({
-    id, title, featuredDeparture, excerpts: excerpts.slice(0, 3), activityEvidence,
-  }));
 }
 
 export function tripTools(
   initialSearch: CurrentSearch,
   emit: EmitChatEvent,
   signal: AbortSignal,
-  initialChecks: ActivityChecks = [],
 ) {
   let current = initialSearch;
-  let checks = keepActivityChecks(current.requiredActivities, initialChecks);
-  const activities = activityEvidenceForTurn();
   const prefix = "r" + crypto.randomUUID().slice(0, 8);
   const references = new Map<string, { filters: CurrentSearch; card: Recommendations["trips"][number] }>();
-  const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
-  let context = modelSearchContext(current, checks, search(current).length);
+  let context = modelSearchContext(current, searchCatalog(current).length);
 
-  function runSearch(filters: CurrentSearch, reviewed = false) {
+  function runSearch(filters: CurrentSearch, terms: string[], order?: CurrentSearch["feature"] | null) {
     const exclusions: Exclusions = {};
-    const { exactMatches: results, alternatives } = searchWithAlternatives(search, filters, exclusions);
-    const count = results.length;
-    const ranked = summarize(results).map(result => {
+    const { exactMatches: results, alternatives } = searchWithAlternatives(searchCatalog, filters, exclusions);
+    // Normalize against each keyword’s highest-scoring passage before combining scores.
+    const searches = [...new Set(terms.map(term => term.toLowerCase()))].map(keyword => {
+      const matches = retrieve(keyword);
+      return { keyword, matches, best: matches.values().next().value?.score || 1 };
+    });
+    const candidates = results.flatMap(trip => {
+      let coverage = 0;
+      let relevance = 0;
+      const evidence = searches.map(({ keyword, matches, best }) => {
+        const hit = matches.get(trip.id);
+        if (hit) {
+          coverage++;
+          relevance += hit.score / best;
+        }
+        return { keyword, excerpts: hit?.excerpts.slice(0, 3) ?? [] };
+      });
+      return searches.length && !coverage ? [] : [{ trip, evidence, coverage, relevance }];
+    });
+    // The default featured departure is cheapest within a trip. Cross-trip ordering is opt-in.
+    candidates.sort((a, b) => {
+      const left = a.trip.featuredDeparture;
+      const right = b.trip.featuredDeparture;
+      const priority = order === "cheapest" ? left.priceEur - right.priceEur :
+        order === "earliest" ? left.startingDate.localeCompare(right.startingDate) : 0;
+      return priority || b.coverage - a.coverage || b.relevance - a.relevance;
+    });
+    const ranked = candidates.slice(0, searches.length ? 6 : 3).map(({ trip, evidence }) => {
       const ref = prefix + "-" + (references.size + 1);
-      const { id, featuredDeparture, activityEvidence } = result;
-      references.set(ref, { filters, card: { id, featuredDeparture, activityEvidence } });
-      return { ref: `[trip:${ref}]`, ...result };
+      const { id, title, featuredDeparture, excerpts } = trip;
+      references.set(ref, { filters, card: { id, featuredDeparture } });
+      return { ref: `[trip:${ref}]`, id, title, featuredDeparture, excerpts: excerpts.slice(0, 3), evidence };
     });
     return {
       results,
-      inspection: { fields: changedFields(current, filters, reviewed), exclusions, alternatives: alternatives.length },
-      output: {
-        filters, results: ranked, count, alternatives,
-        activityChecksIncomplete: activityChecksIncomplete(filters.requiredActivities, checks),
-      },
+      inspection: { fields: changedFields(current, filters), exclusions, alternatives: alternatives.length },
+      output: { filters, availableTripCount: results.length, candidateCount: candidates.length, results: ranked, alternatives },
     };
   }
 
-  const evidence = tool(
-    ({ activity, query }) => {
-      const { report } = timeTool("findActivityEvidence", emit);
-      const candidates = activities.find(activity, query);
-      return report(candidates.length, { activity, catalogSize: trips.length, candidates }, { candidates: true });
-    },
-    {
-      name: "findActivityEvidence",
-      description: "Find passages for one mandatory activity across the entire catalog. Optionally vary query while keeping the activity name. Select directly supporting refs for updateSearchFilters. These candidates are not available trip results or cards.",
-      schema: z.strictObject({ activity: activityNameSchema, query: z.string().trim().min(1).max(1000).optional() }),
-    },
-  );
-
   const explore = tool(
-    (changes) => {
+    ({ changes = {}, keywords = [] }) => {
       const { report, reject } = timeTool("searchTrips", emit);
       const proposed = applySearchChanges(current, changes);
       if (!proposed) return reject("Use valid dates and a valid range.");
       if (proposed.partySize < current.partySize) {
         return reject("Explore options with enough seats for the current party.");
       }
-      const { inspection, output } = runSearch(proposed);
-      return report(output.count, output, inspection);
+      const { inspection, output } = runSearch(proposed, keywords, changes.feature);
+      return report(output.candidateCount, output, inspection);
     },
     {
       name: "searchTrips",
-      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Never changes the saved search.",
-      schema: searchChangesSchema,
+      description: "Explore current or hypothetical filters without changing the saved search. Pass {} for current filters. " + searchHelp,
+      schema: z.strictObject({ changes: searchChangesSchema.optional(), keywords: keywordsSchema }),
     },
   );
 
@@ -113,40 +109,29 @@ export function tripTools(
     },
     {
       name: "getTripDetails",
-      description: "Look up source itinerary evidence and all eligible departures for a trip ID returned by searchTrips, findActivityEvidence or updateSearchFilters. Departures respect the current search dates, budget and party size.",
+      description: "Look up source itinerary evidence and all eligible departures for a trip ID returned by searchTrips or updateSearchFilters. Departures respect the current search dates, budget and party size.",
       schema: z.strictObject({ tripId: z.number().int().positive() }),
     },
   );
 
   const update = tool(
-    ({ changes = {}, addActivities = [], removeActivities = [] }) => {
+    ({ changes, keywords = [] }) => {
       const { report, reject } = timeTool("updateSearchFilters", emit);
-      if (!Object.keys(changes).length && !addActivities.length && !removeActivities.length) {
-        return reject("Supply changes, addActivities or removeActivities. Use searchTrips to explore without changing filters.");
-      }
-      const resolved = activities.resolve(current.requiredActivities ?? [], addActivities, removeActivities);
-      if (resolved.error !== undefined) return reject(resolved.error);
-      const filters = applySearchChanges(current, addActivities.length || removeActivities.length
-        ? { ...changes, requiredActivities: resolved.names.length ? resolved.names : null }
-        : changes);
+      if (!Object.keys(changes).length) return reject("Supply filter changes or use searchTrips to explore.");
+      const filters = applySearchChanges(current, changes);
       if (!filters) return reject("Check the date range and use either relative dates or explicit dates.");
       signal.throwIfAborted();
-      checks = mergeActivityChecks(filters.requiredActivities ?? [], checks, resolved.incoming, activities.retrieved);
-      const { results, inspection, output } = runSearch(filters, resolved.incoming.some(a => a.reviews.length > 0));
+      const { results, inspection, output } = runSearch(filters, keywords, changes.feature);
       signal.throwIfAborted();
       current = filters;
-      context = modelSearchContext(current, checks, results.length);
-      emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
-      return report(output.count, output, inspection);
+      context = modelSearchContext(current, results.length);
+      emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions });
+      return report(output.candidateCount, output, inspection);
     },
     {
       name: "updateSearchFilters",
-      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements.",
-      schema: z.strictObject({
-        changes: searchChangesSchema.omit({ requiredActivities: true }).optional(),
-        addActivities: z.array(activityAdditionSchema).max(10).optional(),
-        removeActivities: z.array(activityNameSchema).max(10).optional(),
-      }),
+      description: "Save only explicitly requested page filter changes. Omit unchanged filters. Set both dates when replacing a month. Keywords guide recommendations only and are never saved on the page. " + searchHelp,
+      schema: z.strictObject({ changes: searchChangesSchema, keywords: keywordsSchema }),
     },
   );
 
@@ -159,5 +144,5 @@ export function tripTools(
     return { filters: match.filters, trips: [...shown?.trips ?? [], { ...match.card, offset }] };
   }
 
-  return { tools: [explore, evidence, details, update], context: () => context, resolveTrip };
+  return { tools: [explore, details, update] as const, context: () => context, resolveTrip };
 }

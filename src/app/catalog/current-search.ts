@@ -5,11 +5,9 @@ import { createTripIndex } from "./retrieval";
 export type CurrentSearch = BrowseFilters & {
   query?: string;
   mood?: Mood;
-  requiredActivities?: string[];
 };
 
-export function createTripSearch(trips: readonly BrowseTrip[]) {
-  const retrieve = createTripIndex(trips);
+export function createTripSearch(trips: readonly BrowseTrip[], retrieve = createTripIndex(trips)) {
 
   return (filters: CurrentSearch, exclusions?: Exclusions) => {
     const query = normalize(filters.query?.trim() ?? "");
@@ -33,6 +31,4 @@ export function createTripSearch(trips: readonly BrowseTrip[]) {
   };
 }
 
-export type TripResult = ReturnType<ReturnType<typeof createTripSearch>>[number] & {
-  activityEvidence?: { activity: string; source: string; text: string }[];
-};
+export type TripResult = ReturnType<ReturnType<typeof createTripSearch>>[number];

@@ -92,7 +92,7 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
   const raw = { scenario, sessionId: crypto.randomUUID(), turns: [{
     before: scenario.filters, after: scenario.filters, question: scenario.questions[0], answer: "A saved response",
     tools: [{ name: "updateSearchFilters", input: {
-      changes: { budgetEur: 1600 }, addActivities: [{ activity: "cooking class", evidenceIds: ["p1"] }],
+      changes: { budgetEur: 1600 }, keywords: ["cooking class"],
     } }], toolResults: [], sources: [], updates: [], cards: [], violations: [] as string[],
     exportFailed: false, traceId: "private-trace", traceUrl: "https://fixture.invalid/private-trace",
     ms: 10, calls: 1, costUSD: null, usage: null, interruption: undefined,
@@ -105,7 +105,7 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
     assert.equal(verdict(raw, result), "PASS");
     assert.equal(result.costUSD, 0.0001);
     assert.match(conversationReport(raw, result), /private-trace/);
-    assert.match(conversationReport(raw, result), /budgetEur.*addActivities.*p1/);
+    assert.match(conversationReport(raw, result), /budgetEur.*keywords.*cooking class/);
     assert.equal(JSON.stringify(raw), saved);
     const bad = structuredClone(raw);
     bad.turns[0].violations.push("Sold out");
@@ -119,10 +119,10 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
   assert.equal(mock.mock.callCount(), 3);
 });
 
-test("the 12-case benchmark applies manual edits without sending goals to the agent", async t => {
-  assert.equal(new Set(benchmark.map(c => c.id)).size, 12);
+test("the 13-case benchmark applies manual edits without sending goals to the agent", async t => {
+  assert.equal(new Set(benchmark.map(c => c.id)).size, 13);
   assert.deepEqual(benchmark.slice(0, 3), pilot);
-  assert.equal(benchmark.flatMap(c => c.questions).length, 24);
+  assert.equal(benchmark.flatMap(c => c.questions).length, 25);
   const scenario = benchmark.find(c => c.id === "manual-clear")!;
   t.mock.method(LangfuseSpanProcessor.prototype, "onEnd", () => {});
   t.mock.method(LangfuseSpanProcessor.prototype, "forceFlush", async () => {});

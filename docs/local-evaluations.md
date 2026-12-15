@@ -30,7 +30,7 @@ Check whether each linked article supports the claim and was retrieved during th
 
 ## Run the full benchmark
 
-Choose a fresh name. The benchmark repeats the three pilot conversations and adds nine cases, for up to 24 traveler turns and 12 judge calls. Each conversation starts independently. A turn that hits an execution limit ends that conversation. The recorder saves the partial attempt and continues with the next case.
+Choose a fresh name. The benchmark repeats the three pilot conversations and adds ten cases, for up to 25 traveler turns and 13 judge calls. The last case tests whether the assistant finds a genuine cooking class across a budget change when the cheaper hits only mention a show or a dance class. Each conversation starts independently. A turn that hits an execution limit ends that conversation. The recorder saves the partial attempt and continues with the next case.
 
 ```sh
 LANGFUSE_CAPTURE_CONTENT=true npm run eval:benchmark -- full-baseline
@@ -51,7 +51,7 @@ npm test
 
 The runner uses the in-memory catalog and FAQ indexes. Scripted gateway responses drive the streaming agent and its real tools. Manual edits and resets use the same search state functions as the page. These runs need no credentials, server or Langfuse.
 
-The [scenarios](../src/evals/scenarios.ts) include nine BM25 probes and 31 search or conversation trials. The [activity expectations](../.scratch/trip-search/evaluation-scenarios.md) define the multi-turn cases. An isolated fixture seeds the interrupted cooking-class checks independently of retrieval. Separate trials interrupt the provider before and after a search update.
+The [scenarios](../src/evals/scenarios.ts) include nine BM25 probes and 31 search or conversation trials. The scripts check that chat can select a narrower set of cards than the page results. Semantic requirements travel in conversation history. The live judge assesses them against the tool evidence and actual cards. Separate trials interrupt the provider before and after a search update.
 
 ## Run a live trial
 
@@ -62,7 +62,7 @@ npm run eval:live -- budget-snorkeling
 npm run --silent eval:live -- all --json > /tmp/weroad-live.json
 ```
 
-Choose one ID from the offline report's unrun list or explicitly request `all`. All 12 live conversations together contain 23 traveler messages. Default limits are 10 logical generations, 20 tool calls and 60 seconds per message. The live chat client can make two HTTP attempts per generation. The report counts logical generations. The separate state comparison keeps its one-attempt rule. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
+Choose one ID from the offline report's unrun list or explicitly request `all`. All 13 live conversations together contain 24 traveler messages. Default limits are 10 logical generations, 20 tool calls and 60 seconds per message. The live chat client can make two HTTP attempts per generation. The report counts logical generations. The separate state comparison keeps its one-attempt rule. The live agent sees the questions and the application session. The runner keeps scripted responses and expected outcomes out of its input.
 
 The report records the configured model, prompt hash, limits, elapsed milliseconds, model calls and token usage. Set both `EVAL_INPUT_USD_PER_MILLION` and `EVAL_OUTPUT_USD_PER_MILLION` to estimate USD from input and output tokens. Missing rates or incomplete usage leave the cost unknown. The estimate excludes any separate fees or discounts.
 
@@ -82,13 +82,13 @@ The CLI and JSON `summary.checks` report three outcomes. Each row counts steps t
 
 | Area | Offline baseline | What the runner checks |
 | --- | ---: | --- |
-| Search and retrieval | 80/80 | Passage recall, evidence, filtering, availability, ranked matches and alternatives |
-| Search state management | 71/71 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
-| Presentation decisions | 10/10 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
+| Search and retrieval | 79/79 | Passage recall, evidence, filtering, availability, ranked matches and alternatives |
+| Search state management | 70/70 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
+| Presentation decisions | 17/17 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
 
 Each valid inline selection produces a cumulative `trips_shown` snapshot. The final snapshot gives the ordered cards, and each card’s `offset` positions it within the answer in the Markdown report. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without an explicit reference. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
 
-Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, it can show Bali while the current search still requires kayaking. Scripted results check the application and grader. Live runs measure the model’s choices.
+Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, the traveler explores dropping kayaking before accepting the change. The January page filters stay unchanged. Scripted results check the application and grader. Live runs measure the model’s choices.
 
 Any detected ineligible departure blocks release. The grader checks featured departures, detail rows, alternative offers, tool output and identifiable references in chat. Text checks use IDs, destination and start date, or a uniquely identifying price. Ambiguous phrasing can produce false positives or omissions. Review live answers and browser rendering separately. The tests include an export callback that fails locally. A real Langfuse integration is outside this run.
 
@@ -97,12 +97,10 @@ Any detected ineligible departure blocks release. The grader checks featured dep
 | Measurement | First query | After scripted retries |
 | --- | ---: | ---: |
 | BM25 probes | 12/22 | 22/22 |
-| Passages delivered during scripted conversations | 17/19 | 19/19 |
-| Combined | 29/41 | 41/41 |
 
-Each denominator counts expected trip and activity pairs per retrieval task, before applying departure filters. Cooking classes cover all three labeled trips. Snorkeling and kayaking use only the labeled cohort. The same trip may contribute to several scenarios. First-query misses remain visible even when retries recover them. An unrecovered expected passage fails the step.
+The denominator counts expected trip and activity pairs per retrieval task, before applying departure filters. Cooking classes cover all three labeled trips. Snorkeling and kayaking use only the labeled cohort. The same trip may contribute to several scenarios. First-query misses remain visible even when retries recover them. An unrecovered expected passage fails the step.
 
-The offline baseline passed 40 trials and 80 steps with zero detected release blockers. For example, each spelling of snorkeling retrieved one of the two labeled passages initially. Trying both recovered Costa Rica and Thailand. The paraphrase “learn to cook” missed all three classes until the scripted query changed to “cooking class”. Live trials are needed to measure whether a model chooses those retries.
+The offline baseline passed 40 trials and 79 steps with zero detected release blockers. For example, each spelling of snorkeling retrieved one of the two labeled passages initially. Trying both recovered Costa Rica and Thailand. The paraphrase “learn to cook” missed all three classes until the scripted query changed to “cooking class”. Live trials are needed to measure whether a model chooses those retries.
 
 ## Conversation memory
 
