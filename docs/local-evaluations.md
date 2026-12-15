@@ -55,7 +55,7 @@ The [scenarios](../src/evals/scenarios.ts) include nine BM25 probes and 31 searc
 
 ## Run a live trial
 
-Live runs send the sample questions, search context and retrieved data to the configured model and can incur charges. Set `AI_GATEWAY_API_KEY` in an untracked `.env.local`. The app's optional `AI_GATEWAY_MODEL`, `AI_GATEWAY_BASE_URL` and `CHAT_MAX_*` settings apply. Only live commands read this file.
+Live runs send the sample questions, search context and retrieved data to the configured model and can incur charges. Set `AI_GATEWAY_API_KEY` in an untracked `.env.local`. Set `AI_GATEWAY_MODEL` to choose the evaluation model independently of the chat header. Evaluations share the app’s `AI_GATEWAY_BASE_URL` and `CHAT_MAX_*` settings. Only live commands read this file.
 
 ```sh
 npm run eval:live -- budget-snorkeling

@@ -18,6 +18,14 @@ Expect six passes at each width. The missing-key check confirms that the compose
 
 The hiking check starts with “Nature” and two travelers. “Help me” leads to a clarification with no cards. After “maybe hiking”, the scripted model searches for hiking and inserts three references in its answer. The lighter option paragraph should follow the Ecuador card and precede the Italy card, including after a refresh. Verify that Peru, Ecuador and Italy appear in that order, the panel shows **Shown** and the search stays unchanged. A separate [route test](../src/app/api/chat/route.test.ts) verifies that a priced list without a reference stays text-only.
 
+## Switch models in one conversation
+
+1. Set the [January Bali filters](../README.md#try-a-search). Open chat with **Qwen4 Max** and ask “Show me the cheapest available trip with its card.”
+2. After the reply finishes, type “What was its price?” Select **Qwen4 35B A3B** in the header. Check that the draft and first card remain. Send the question and look for €879.
+3. Switch back to **Qwen4 Max** and ask “What was its departure date?” Check the answer against 20 January 2027 on the original card.
+
+The selector is disabled during a reply. With Langfuse enabled, open each trace from the developer panel and compare the root `model` metadata with its generations. All three turns should share one session ID.
+
 ## Inspect a search turn
 
 Open chat and expand **Developer panel** below the composer. The current search follows manual edits. Use **Inspect turn** to review earlier tool results without changing the filters or draft.

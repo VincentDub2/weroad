@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { chatModelSchema } from "@/lib/agent/chat-model";
 import type { ChatEvent } from "@/lib/agent/chat-events";
 import { activityKey } from "./activity-checks";
 import type { CurrentSearch } from "./current-search";
@@ -130,7 +131,10 @@ export function useSearchSession(initial: CurrentSearch) {
       streaming: true,
       turns: [...snapshot.turns, { question, answer: "", sources: [], tools: [] }],
     });
-    return { controller, sessionId, continuation: Boolean(snapshot.sessionId), currentSearch: snapshot.filters, activityChecks: snapshot.activityChecks };
+    return {
+      controller, sessionId, model: snapshot.model, continuation: Boolean(snapshot.sessionId), currentSearch: snapshot.filters,
+      activityChecks: snapshot.activityChecks,
+    };
   }
 
   function receive(controller: AbortController, event: ChatEvent) {
@@ -156,6 +160,7 @@ export function useSearchSession(initial: CurrentSearch) {
     retryDeletion: () => deleteRetired(),
     cleaning,
     setOpen: (open: boolean) => save({ ...current.current, open }),
+    setModel: (value: string) => save({ ...current.current, model: chatModelSchema.parse(value) }),
     setDraft: (draft: string) => save({ ...current.current, draft }, true),
   };
 }

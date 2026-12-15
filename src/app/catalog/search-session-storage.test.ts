@@ -70,3 +70,17 @@ test("New chat retains the search, activity evidence and results and discards qu
   t.mock.timers.tick(1000);
   assert.deepEqual(loadSession(storage), { ...freshSession(filters), activityChecks, open: true });
 });
+
+test("the model stays with the chat across reloads and older snapshots default to Max", () => {
+  const session = freshSession({ partySize: 1, referenceDate: "2026-10-16" });
+  assert.equal(session.model, "alibaba/qwen4-max");
+  let saved = "";
+  const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; }, removeItem() {} };
+  createSessionStorage(storage).save({ ...session, model: "alibaba/qwen4-35b-a3b" });
+  const restored = loadSession(storage);
+  assert.equal(restored?.model, "alibaba/qwen4-35b-a3b");
+  assert.ok(restored);
+  assert.equal(newChat(restored).model, "alibaba/qwen4-max");
+  saved = JSON.stringify({ ...session, version: 2, model: undefined, draft: "Bali" });
+  assert.deepEqual(loadSession(storage), { ...session, draft: "Bali" });
+});

@@ -31,11 +31,11 @@ export function createSessionStorage(storage?: SessionStorage) {
     pending = undefined;
   }
 
-  function save({ sessionId, pendingDeletion, filters, activityChecks, turns, draft, open, streaming }: Session) {
+  function save({ sessionId, pendingDeletion, filters, model, activityChecks, turns, draft, open, streaming }: Session) {
     cancel();
     try {
       (storage ?? sessionStorage).setItem(storageKey, JSON.stringify({
-        version: 2, sessionId, pendingDeletion, filters, activityChecks, turns, draft, open, streaming,
+        version: 2, sessionId, pendingDeletion, filters, model, activityChecks, turns, draft, open, streaming,
       }));
     } catch {
       // The in-memory session still works if browser storage is full or unavailable.

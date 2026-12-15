@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { recommendationsSchema, toolResultSchema, type ChatEvent } from "@/lib/agent/chat-events";
+import { chatModels, chatModelSchema } from "@/lib/agent/chat-model";
 import { currentSearchSchema } from "@/lib/agent/search-context";
 import { activityChecksSchema, keepActivityChecks } from "./activity-checks";
 import type { Exclusions } from "./browse";
@@ -28,6 +29,7 @@ export const savedSession = z.object({
   sessionId: z.uuidv4().optional(),
   pendingDeletion: z.array(z.uuidv4()).optional(),
   filters: currentSearchSchema,
+  model: chatModelSchema,
   activityChecks: activityChecksSchema.default([]),
   turns: z.array(turnSchema),
   draft: z.string(),
@@ -38,7 +40,7 @@ export const savedSession = z.object({
 export type Session = z.infer<typeof savedSession> & { results?: TripResult[]; exclusions?: Exclusions };
 
 export function freshSession(filters: CurrentSearch): Session {
-  return { filters, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
+  return { filters, model: chatModels[0].id, activityChecks: [], turns: [], draft: "", open: false, streaming: false };
 }
 
 export function editSearch(snapshot: Session, changes: Partial<CurrentSearch>): Session {

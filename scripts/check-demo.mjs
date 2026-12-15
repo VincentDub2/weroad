@@ -253,14 +253,32 @@ async function journey(page, enabled) {
       await expect(button("Send question")).toBeVisible();
       await expect(budget).toHaveCount(0);
     }
+    const model = page.getByRole("combobox", { name: "Chat model" });
+    await expect(model).toHaveText("Qwen4 Max");
     await ask(0);
+    assert.equal(posts[0].model, "alibaba/qwen4-max");
     assert.deepEqual(posts[0].currentSearch, {
       partySize: 1, referenceDate: "2026-10-16", query: "Bali", budgetEur: 1000,
       from: "2027-01-01", to: "2027-01-31",
     });
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText("€879");
+    await chat.fill("Keep this draft");
+    await model.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option")).toHaveText(["Qwen4 Max", "Qwen4 35B A3B"]);
+    await expect(page.getByRole("option", { name: "Qwen4 Max" })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.getByRole("option", { name: "Qwen4 35B A3B" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(model).toHaveText("Qwen4 35B A3B");
+    await expect(chat).toHaveValue("Keep this draft");
+    await expect(cards.first()).toContainText("€879");
+    assert.equal(posts.length, 1);
+    await expect(button("Back to search")).toBeInViewport({ ratio: 1 });
+    await expect(button("New chat")).toBeInViewport({ ratio: 1 });
     await ask(1);
+    assert.equal(posts[1].model, "alibaba/qwen4-35b-a3b");
     assert.equal(posts[1].sessionId, posts[0].sessionId);
     assert.equal(posts[1].continuation, true);
     assert.ok(!("history" in posts[1]));
@@ -286,6 +304,7 @@ async function journey(page, enabled) {
     const reopened = await openWithPendingCheck(page);
     await page.clock.fastForward(200);
     await expect(chat).toHaveValue("Keep my draft");
+    await expect(model).toHaveText("Qwen4 35B A3B");
     await expect(chat).toBeDisabled();
     await expect(cards).toHaveCount(2);
     await expect(log).toContainText(bali[1].question);
@@ -298,11 +317,17 @@ async function journey(page, enabled) {
     await departures(page, cards.first(), ["15-9", "15-8", "15-6"]);
     await departures(page, cards.last(), ["15-10"]);
     assert.equal(posts.length, 2);
+    await expect(model).toHaveText("Qwen4 35B A3B");
+    await model.click();
+    await page.getByRole("option", { name: "Qwen4 Max" }).click();
+    await expect(chat).toHaveValue("A draft before refresh");
     await chat.fill(explore.question);
     await button("Send question").click();
     await expect(log).toContainText("€129 extra");
     await expect(cards).toHaveCount(2);
     await ask(3);
+    assert.equal(posts[2].model, "alibaba/qwen4-max");
+    assert.equal(posts[2].sessionId, posts[0].sessionId);
     assert.equal(posts[2].currentSearch.budgetEur, 800);
     assert.deepEqual(posts[2].currentSearch.requiredActivities, ["cooking class"]);
     assert.equal(posts[3].currentSearch.budgetEur, 800);
@@ -496,6 +521,7 @@ async function clearDuringReply(page) {
   await chat.fill("Slow reply");
   await button("Send question").click();
   await expect(button("Stop reply")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Chat model" })).toBeDisabled();
   await button("New chat").click();
   await button("Start new chat").click();
   await expect(button("Retry cleanup")).toBeVisible();
@@ -545,6 +571,8 @@ async function inspection(page) {
   await chat.fill(mixed.question);
   await button("Send question").click();
   await expect(page.getByRole("log")).toContainText("International flights");
+  await page.getByRole("combobox", { name: "Chat model" }).click();
+  await page.getByRole("option", { name: "Qwen4 35B A3B" }).click();
   await expect(page.getByRole("log").getByRole("link", { name: "Are flights included?" })).toHaveAttribute("href", /9841189586194/);
   await expect(page.getByRole("log")).not.toContainText("[faq:");
   await chat.fill("Keep my draft");

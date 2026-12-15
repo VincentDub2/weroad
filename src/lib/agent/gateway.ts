@@ -1,5 +1,6 @@
 import { ChatOpenAI } from "@langchain/openai";
 import { defaultSummaryTokens } from "./summarization";
+import type { ChatModel } from "./chat-model";
 import { defaultLimits } from "./agent";
 
 function positiveInteger(value: string | undefined, fallback: number) {
@@ -11,11 +12,14 @@ export function gatewayKey() {
   return process.env.AI_GATEWAY_API_KEY?.trim();
 }
 
-export function gatewayOptions(apiKey: string, { streamUsage = false } = {}) {
+export function gatewayOptions(
+  apiKey: string,
+  { streamUsage = false, model }: { streamUsage?: boolean; model?: ChatModel } = {},
+) {
   return {
     model: new ChatOpenAI({
       apiKey,
-      model: process.env.AI_GATEWAY_MODEL?.trim() || "alibaba/qwen4-35b-a3b",
+      model: model ?? (process.env.AI_GATEWAY_MODEL?.trim() || "alibaba/qwen4-35b-a3b"),
       configuration: {
         baseURL: process.env.AI_GATEWAY_BASE_URL?.trim() || "https://ai-gateway.vercel.sh/v1",
       },
