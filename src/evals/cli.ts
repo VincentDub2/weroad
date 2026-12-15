@@ -2,13 +2,14 @@ import { runSuite } from "./runner";
 
 async function main() {
   const args = process.argv.slice(2);
-  if (["--pilot", "--benchmark", "--judge"].includes(args[0])) {
-    const name = args[1] ?? (args[0] === "--benchmark" ? "benchmark" : "pilot");
+  if (["--pilot", "--faq", "--benchmark", "--judge"].includes(args[0])) {
+    const name = args[1] ?? (args[0] === "--judge" ? "pilot" : args[0].slice(2));
     if (args.length > 2 || !/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Choose a simple run name.");
     const dir = "eval-results/" + name;
     if (args[0] === "--judge") return (await import("./judge")).judgeRun(dir);
-    const { pilot, benchmark } = await import("./scenarios");
-    return (await import("./pilot")).runBenchmark(dir, args[0] === "--pilot" ? pilot : benchmark);
+    const { pilot, benchmark, faqCases } = await import("./scenarios");
+    const cases = args[0] === "--faq" ? faqCases : args[0] === "--pilot" ? pilot : benchmark;
+    return (await import("./pilot")).runBenchmark(dir, cases);
   }
   const live = args[0] === "--live";
   const report = await runSuite(live ? args[1] ?? "" : undefined);

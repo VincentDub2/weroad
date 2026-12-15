@@ -156,11 +156,13 @@ test("an unavailable cheap departure never reaches either search tool, chat text
   assert.deepEqual(result.update?.filters, filters);
   assert.deepEqual(result.update?.results, []);
   assert.match(result.answer, /€929.*€129/);
-  assert.doesNotMatch(JSON.stringify(result.events), /bali-closed-fixture|813/);
+  assert.doesNotMatch(result.answer, /813/);
+  assert.doesNotMatch(JSON.stringify(result.events), /bali-closed-fixture|"priceEur":813/);
   const accepted = await turn("Set the cap to €929.", filters);
   assert.deepEqual(accepted.update?.results.flatMap(({ departures }) => departures.map(({ id }) => id)), [eligible.id]);
   assert.match(accepted.answer, /€929/);
-  assert.doesNotMatch(JSON.stringify(accepted.events), /bali-closed-fixture|813/);
+  assert.doesNotMatch(accepted.answer, /813/);
+  assert.doesNotMatch(JSON.stringify(accepted.events), /bali-closed-fixture|"priceEur":813/);
 });
 
 test("one read-only turn explores two destinations under a fixed party budget", async (t) => {

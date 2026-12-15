@@ -169,7 +169,7 @@ test("the live adapter reports usage and cost when a local gateway supplies toke
     const delta = call === 1
       ? { role: "assistant", tool_calls: [{ index: 0, id: "flights", type: "function",
         function: { name: "searchFaqs", arguments: JSON.stringify({ query: "flights", destination: null }) } }] }
-      : { role: "assistant", content: "[FAQ 1] Flights are not included." };
+      : { role: "assistant", content: "Flights are not included.[faq:f1]" };
     const chunk = { id: "fixture-" + call, object: "chat.completion.chunk", created: 0, model: "fixture" };
     const data = [
       { ...chunk, choices: [{ index: 0, delta, finish_reason: call === 1 ? "tool_calls" : "stop" }] },
