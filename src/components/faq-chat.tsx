@@ -5,8 +5,27 @@ import { AlertDialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/faq/chat-events";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { SearchSession } from "@/app/catalog/use-search-session";
 import { interruptedMessage } from "@/app/catalog/search-session";
+
+function WelcomeSkeleton() {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 150);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!visible) return null;
+  return (
+    <div aria-hidden="true" className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5">
+      <Skeleton className="h-8 w-5/6 max-w-lg motion-reduce:animate-none sm:h-9" />
+      <Skeleton className="h-4 w-2/3 max-w-sm motion-reduce:animate-none" />
+    </div>
+  );
+}
 
 export function FaqChat({ chat, renderRecommendations, inspector }: {
   chat: SearchSession;
@@ -83,6 +102,7 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
     }
   }
 
+  const showWelcome = !turns.length && (availability === null || availability === true);
   const cleanup = !chat.cleaning && !!chat.session.pendingDeletion?.length && (
     <div role="alert" className="mx-auto flex items-center gap-2 px-4 text-sm text-rose-800">
       Previous chat memory could not be deleted.
@@ -161,6 +181,7 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
             </AlertDialog.Root>
           </header>
           {cleanup}
+          {availability === null && <p role="status" className="sr-only">Checking chat availability…</p>}
 
           <div
             ref={scroller}
@@ -185,7 +206,6 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
               {availability === "error" && (
                 <p role="status" className="text-sm text-slate-600">Chat is unavailable right now. Reopen chat to try again.</p>
               )}
-              {availability === null && <p role="status" className="text-sm text-slate-600">Checking chat availability…</p>}
               {turns.map(({ question, answer, sources, status, recommendations }, index) => (
                 <div key={index} className="flex flex-col gap-4">
                   <p className="max-w-[85%] self-end rounded-3xl bg-[#f3f5f8] px-5 py-3 leading-6 wrap-anywhere">
@@ -220,10 +240,13 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
           <div aria-live="polite" className="sr-only">
             {!pending && turns.at(-1)?.answer}
           </div>
-          {availability === true && !turns.length && (
-            <div className="mb-6 px-5 text-center">
-              <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">What’s on your travel wish list?</h2>
-              <p className="mt-2 text-slate-600">Tell me what you’d love to do, or ask about a trip.</p>
+          {showWelcome && (
+            <div className="relative mb-6">
+              <div className={cn("px-5 text-center", availability === null && "invisible")}>
+                <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">What’s on your travel wish list?</h2>
+                <p className="mt-2 text-slate-600">Tell me what you’d love to do, or ask about a trip.</p>
+              </div>
+              {availability === null && <WelcomeSkeleton />}
             </div>
           )}
           <form
@@ -262,7 +285,7 @@ export function FaqChat({ chat, renderRecommendations, inspector }: {
             )}
           </form>
           <p className="mt-2 text-center text-xs text-slate-500">Prices and availability are simulated.</p>
-          {!turns.length && availability === true && <div className="flex-1" />}
+          {showWelcome && <div className="flex-1" />}
         </section>
       )}
       {open && <div className="mx-auto max-h-[35dvh] w-full max-w-3xl overflow-y-auto px-4 pb-2">{inspector}</div>}
