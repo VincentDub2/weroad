@@ -1,6 +1,4 @@
 import { after } from "next/server";
-import { activityChecksSchema, keepActivityChecks } from "@/app/catalog/activity-checks";
-import { validateActivityEvidence } from "@/lib/agent/activity-evidence";
 import { streamAgentTurn } from "@/lib/agent/agent";
 import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/agent/chat-events";
 import { chatModelSchema } from "@/lib/agent/chat-model";
@@ -47,7 +45,6 @@ export async function POST(request: Request) {
     currentSearch?: unknown;
     continuation?: unknown;
     model?: unknown;
-    activityChecks?: unknown;
   } | null = await request.json().catch(() => null);
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question || question.length > maxQuestionLength) {
@@ -61,12 +58,10 @@ export async function POST(request: Request) {
   if (!model.success) return Response.json({ message: "Invalid chat model." }, { status: 400 });
 
   const currentSearch = currentSearchSchema.safeParse(body?.currentSearch);
-  const activityChecks = activityChecksSchema.default([]).safeParse(body?.activityChecks);
-  if (!currentSearch.success || !activityChecks.success || !validateActivityEvidence(activityChecks.data)) {
+  if (!currentSearch.success) {
     return Response.json({ message: "Invalid chat context." }, { status: 400 });
   }
 
-  const checks = keepActivityChecks(currentSearch.data.requiredActivities, activityChecks.data);
   const client = new AbortController();
   const signal = AbortSignal.any([request.signal, client.signal]);
   const encoder = new TextEncoder();
@@ -93,7 +88,7 @@ export async function POST(request: Request) {
       if (trace?.url) emit({ type: "trace", url: trace.url });
       const run = () => streamAgentTurn(question, {
         ...gateway, callbacks: trace?.callbacks, currentSearch: currentSearch.data,
-        thread, activityChecks: checks, signal,
+        thread, signal,
       }, emit);
       const finished = (trace ? trace.run(run) : run())
         .catch(() => emit({ type: "interrupted", reason: "provider" }))

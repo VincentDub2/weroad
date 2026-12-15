@@ -14,7 +14,7 @@ npm install --prefix "$browser_dir" playwright@1.58.2
 NODE_PATH="$browser_dir/node_modules" node --import tsx scripts/check-demo.mjs
 ```
 
-Expect six passes at each width. The missing-key check confirms that the composer stays disabled and **Back to search** still shows Bali at €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand, replay a hiking recommendation inspect a mixed search and FAQ turn, and clear a chat during a reply. The last check simulates a failed deletion and verifies that a retry only deletes the old thread.
+Expect nine passes at each width. The missing-key check confirms that the composer stays disabled and **Back to search** still shows Bali at €879. The other checks replay the [Bali conversation](../src/evals/scenarios.ts), test availability in Thailand, replay a hiking recommendation, inspect a mixed search and FAQ turn, and clear a chat during a reply. The last check simulates a failed deletion and verifies that a retry only deletes the old thread.
 
 The hiking check starts with “Nature” and two travelers. “Help me” leads to a clarification with no cards. After “maybe hiking”, the scripted model searches for hiking and inserts three references in its answer. The lighter option paragraph should follow the Ecuador card and precede the Italy card, including after a refresh. Verify that Peru, Ecuador and Italy appear in that order, the panel shows **Shown** and the search stays unchanged. A separate [route test](../src/app/api/chat/route.test.ts) verifies that a priced list without a reference stays text-only.
 
@@ -55,7 +55,7 @@ An earlier live run of `npm run test:live` asked “Are flights included?” Qwe
 
 A scripted gateway and a production Next.js server sent two synthetic turns to Langfuse. Both private traces shared one session. Each contained a search update and two model generations with fixture token counts. No live model charges were incurred for this check.
 
-No release blocker surfaced in these checks. The browser used mobile emulation. Physical phones, the 12 live evaluation conversations and a hosted deployment remain unverified. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
+No release blocker surfaced in these checks. The browser used mobile emulation. These local checks cover simulated devices. Physical phones and a hosted deployment require separate checks. The [deployment ticket](../.scratch/trip-search/issues/11-deploy-demo.md) covers public access and usage limits.
 
 ## Rehearse a small ranking change
 

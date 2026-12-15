@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { searchWithActivityChecks } from "./activity-checks";
 import { createTripSearch } from "./current-search";
 import { referenceDate, trips } from "./sample-catalog";
 
@@ -24,15 +23,10 @@ test("preferring nature reorders eligible trips without removing any", () => {
   assert.deepEqual(new Set(preferred.map(trip => trip.id)), new Set(all.map(trip => trip.id)));
 });
 
-test("inspection counts each excluded departure once, including missing activity evidence", () => {
+test("inspection counts each excluded departure once", () => {
   const filters = { ...initial, query: "Thailand", partySize: 4 };
   const counts = {};
   const matches = search(filters, counts);
   assert.deepEqual(matches.flatMap(t => t.departures.map(d => d.id)), ["19-3"]);
   assert.deepEqual(counts, { query: 490, closed: 7, soldOut: 1, seats: 1 });
-
-  const withActivity = {};
-  const required = { ...filters, requiredActivities: ["cooking class"] };
-  assert.deepEqual(searchWithActivityChecks(search, required, [], withActivity), []);
-  assert.deepEqual(withActivity, { query: 490, closed: 7, soldOut: 1, seats: 1, activity: 1 });
 });

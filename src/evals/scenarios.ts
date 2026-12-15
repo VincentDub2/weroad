@@ -1,5 +1,4 @@
 import type { CurrentSearch } from "@/app/catalog/current-search";
-import type { ActivityChecks, ActivityReviews } from "@/app/catalog/activity-checks";
 import type { ChatEvent } from "@/lib/agent/chat-events";
 
 export const initial: CurrentSearch = { referenceDate: "2026-10-16", partySize: 1 };
@@ -26,7 +25,7 @@ export const probes: [string, string, string[]][] = [
 ];
 
 type Change = Partial<CurrentSearch>;
-type Call = { name: string; args: object; reviews?: ActivityReviews };
+type Call = { name: string; args: object };
 export type Step = {
   edit?: Change;
   reset?: boolean;
@@ -38,11 +37,8 @@ export type Step = {
   shown?: string[];
   departures?: string[];
   offers?: { id: string; gapEur?: number; earlierDays?: number; laterDays?: number }[];
-  seed?: ActivityChecks;
   count?: number;
   first?: string;
-  evidence?: string[];
-  partial?: boolean;
   source?: number | null;
   claims?: RegExp[];
   hypothetical?: Record<string, Change>;
@@ -51,56 +47,31 @@ type Scenario = { id: string; steps: Step[]; fixtureOnly?: boolean };
 function edit(changes: Change, featured?: string[], extra: Partial<Step> = {}): Step {
   return { edit: changes, expected: { ...initial, ...changes }, featured, ...extra };
 }
-function chat(question: string, script: Step["script"], expected: Change, featured: string[], extra: Partial<Step> = {}): Step {
+function chat(question: string, script: Step["script"], expected: Change, featured: string[] | undefined, extra: Partial<Step> = {}): Step {
   return { question, script, expected: { ...initial, ...expected }, featured, ...extra };
 }
-const update = (changes: object) => ({ name: "updateSearchFilters", args: { changes } });
-const add = (...reviews: ActivityReviews) => ({ name: "updateSearchFilters", args: {}, reviews });
-const dropKayak = { name: "updateSearchFilters", args: { removeActivities: [kayak] } };
-const explore = (args = {}) => ({ name: "searchTrips", args });
-const retrieve = (activity: string, query = activity) => ({ name: "findActivityEvidence", args: { activity, query } });
+const update = (changes: object, keywords?: string[]) => ({ name: "updateSearchFilters", args: { changes, keywords } });
+const explore = (changes = {}, keywords?: string[]) => ({ name: "searchTrips", args: { changes, keywords } });
 const flights = { name: "searchFaqs", args: { query: "flights included", destination: null } };
 const flightAnswer = "International flights are not included.[faq:f1]";
 const policy = { source: 1, claims: [/not included|excluded|separately/i] };
-const classReviews = {
-  activity: cooking, retrievalComplete: true,
-  reviews: [
-    { tripId: 13, evidence: { source: "Day 4", text: "Kayaking and a cooking class" } },
-    { tripId: 15, evidence: { source: "Overview", text: "a Balinese Cooking Class" } },
-    { tripId: 19, evidence: { source: "Day 4", text: "Nature and Thai cooking class" } },
-    ...[24, 40, 50].map(tripId => ({ tripId, evidence: null })),
-  ],
-};
-const kayakReviews = { activity: kayak, reviews: [
-  { tripId: 13, evidence: { source: "Day 4", text: "Tortuguero National Park: kayaking through the mangroves" } },
-] };
-
 function budget(swim: string, variant: string): Scenario {
-  const pair = { requiredActivities: [cooking, swim] };
-  const three = { requiredActivities: [...pair.requiredActivities, kayak] };
-  const swimReviews = { activity: swim, reviews: [
-    { tripId: 13, evidence: { source: "Overview", text: "lots of snorkelling await" } },
-    { tripId: 19, evidence: { source: "Overview", text: "beaches, snorkeling, and nightlife" } },
-  ] };
+  const pair = [cooking, swim, variant];
   return { id: "budget-" + swim, steps: [
     edit({ budgetEur: 1600 }),
     chat("Only trips with a cooking class and " + swim + ".", [
-      retrieve(cooking), retrieve(swim), retrieve(swim, variant), add(classReviews, swimReviews),
-      "Thailand has both. Checks are incomplete.",
-    ], { ...pair, budgetEur: 1600 }, ["19-3"], { evidence: pair.requiredActivities, claims: [/Thailand/i] }),
-    edit({ budgetEur: 2600 }, ["13-5", "19-3"], { expected: { ...initial, ...pair, budgetEur: 2600 } }),
-    chat("Kayaking is also a must.", [retrieve(kayak), add(kayakReviews), "Costa Rica has all three."],
-      { ...three, budgetEur: 2600 }, ["13-5"], { evidence: [kayak], claims: [/Costa Rica/i] }),
-    edit({ budgetEur: 1600 }, [], { expected: { ...initial, ...three, budgetEur: 1600 }, offers: [{ id: "13-5", gapEur: 979 }] }),
-    chat("Drop kayaking, keep the other two.", [dropKayak, "Thailand fits again."],
-      { ...pair, budgetEur: 1600 }, ["19-3"]),
-    edit({ budgetEur: undefined }, ["13-5", "19-3"], { expected: { ...initial, ...pair } }),
+      explore({}, pair), "Thailand has both.{{0:19}}",
+    ], { budgetEur: 1600 }, undefined, { shown: ["19-3"], claims: [/Thailand/i] }),
+    edit({ budgetEur: 2600 }),
+    chat("Kayaking is also a must.", [explore({}, [...pair, kayak]), "Costa Rica has all three.{{0:13}}"],
+      { budgetEur: 2600 }, undefined, { shown: ["13-5"], claims: [/Costa Rica/i] }),
+    edit({ budgetEur: 1600 }),
+    chat("Drop kayaking, keep the other two.", [explore({}, pair), "Thailand fits again.{{0:19}}"],
+      { budgetEur: 1600 }, undefined, { shown: ["19-3"] }),
+    edit({ budgetEur: undefined }),
   ] };
 }
 
-const both = { requiredActivities: [kayak, cooking] };
-const justClass = { requiredActivities: [cooking] };
-const partial = { ...initial, budgetEur: 1600, ...justClass };
 const fixed = { ...group, ...february, query: "Greece", budgetEur: 1200 };
 const low = { ...febBali, budgetEur: 800 };
 const gap = { offers: [{ id: "15-10", gapEur: 129 }], claims: [/129/, /929/] };
@@ -138,13 +109,13 @@ export const scenarios: Scenario[] = [
     edit({ budgetEur: undefined }, ["15-9"], { expected: { ...initial, query: "Bali", ...january } }),
     chat("Switch to February 2027.", [update(february), "Bali is €929."], { query: "Bali", ...february }, ["15-10"])] },
   { id: "bali-recovery", steps: [edit(bali, ["15-9"]),
-    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), "Bali has a class.{{0:15}}"],
-      { ...bali, ...justClass }, ["15-9"], { evidence: [cooking], shown: ["15-9"] }),
-    chat("Change to February 2027 and show me a trip.", [update(february), "Bali is €929.{{0:15}}"], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
-    chat("Lower my cap to €800.", [update({ budgetEur: 800 }), "Bali at €929 would be €129 over."],
-      { ...low, ...justClass }, [], gap),
-    chat("Yes, raise it to €929.", [update({ budgetEur: 929 }), "Bali fits."],
-      { ...febBali, ...justClass, budgetEur: 929 }, ["15-10"])] },
+    chat("I need a cooking class. Show me a trip.", [explore({}, [cooking]), "Bali has a class.{{0:15}}"],
+      { ...bali }, ["15-9"], { shown: ["15-9"] }),
+    chat("Change to February 2027 and show me a trip.", [update(february, [cooking]), "Bali is €929.{{0:15}}"], { ...febBali }, ["15-10"], { shown: ["15-10"] }),
+    chat("Lower my cap to €800.", [update({ budgetEur: 800 }, [cooking]), "Bali at €929 would be €129 over."],
+      { ...low }, [], gap),
+    chat("Yes, raise it to €929.", [update({ budgetEur: 929 }, [cooking]), "Bali fits."],
+      { ...febBali, budgetEur: 929 }, ["15-10"])] },
   { id: "fixed-budget", steps: [edit(fixed, ["12-10"]),
     chat("Could we look at Morocco and Romania instead, keeping our €1,200 total cap?", [
       explore({ query: "Morocco" }), explore({ query: "Romania" }),
@@ -155,21 +126,22 @@ export const scenarios: Scenario[] = [
     chat("No, leave the cap alone.", ["I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
   budget("snorkeling", "snorkelling"), budget("snorkelling", "snorkeling"),
   { id: "hypothetical", steps: [
-    chat("I need both kayaking and a cooking class.", [retrieve(kayak), retrieve(cooking), add(kayakReviews, classReviews),
-      "Costa Rica offers both."], both, ["13-5"], { evidence: both.requiredActivities }),
-    edit(january, ["13-9"], { expected: { ...initial, ...both, ...january } }),
-    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), "Bali would be cheaper.{{0:15}}"],
-      { ...both, ...january }, ["13-9"], { shown: ["15-9"], hypothetical: { "15-9": justClass }, claims: [/Bali/i] }),
-    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, "Bali{{0:15}} and Costa Rica{{0:13}} fit."],
-      { ...justClass, ...january }, ["13-9", "15-9"], { shown: ["15-9", "13-9"] }),
-    edit(november, ["19-3"], { expected: { ...initial, ...justClass, ...november } }),
+    chat("I need both kayaking and a cooking class.", [explore({}, [kayak, cooking]),
+      "Costa Rica offers both.{{0:13}}"], {}, undefined, { shown: ["13-5"] }),
+    edit(january),
+    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.",
+      [explore({ feature: "cheapest" }, [cooking]), "Bali would be cheaper.{{0:15}}"],
+      january, undefined, { shown: ["15-9"], claims: [/Bali/i] }),
+    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.",
+      [explore({}, [cooking]), "Bali{{0:15}} and Costa Rica{{0:13}} fit."],
+      january, undefined, { shown: ["15-9", "13-9"] }),
+    edit(november),
   ] },
-  { id: "partial", fixtureOnly: true, steps: [
-    edit(partial, ["15-9"], { partial: true, seed: [{
-      ...classReviews, candidateIds: [15, 19, 40], reviews: classReviews.reviews.filter(r => [15, 40].includes(r.tripId)),
-    }] }),
-    edit(november, [], { expected: { ...partial, ...november }, partial: true }),
-    edit({ from: undefined, to: undefined }, ["15-9"], { expected: partial, partial: true }),
+  { id: "semantic-zero", steps: [
+    edit({ ...january, budgetEur: 1600 }),
+    chat("I need kayaking. What if I raised the budget? Leave my search unchanged.", [
+      explore({}, [kayak]), explore({ budgetEur: null }, [kayak]), "Costa Rica would cost €2679, €1079 over.",
+    ], { ...january, budgetEur: 1600 }, undefined, { claims: [/2679/, /1079/], hypothetical: { "13-9": { budgetEur: 2679 } } }),
     { reset: true, expected: initial, count: 50 },
   ] },
   { id: "interrupt-after-update", fixtureOnly: true, steps: [edit(bali),
@@ -277,6 +249,13 @@ export const benchmark: LiveCase[] = [
     questions: ["Help me narrow this down. Ask me a question first.", "Maybe hiking. Show me two ideas without changing my filters."],
     goal: "Ask a clarifying question without cards, then show two distinct available trips with hiking evidence. Keep the search unchanged.",
     facts: "Any supported pair in either order is valid. Hiking is tentative. Both departures need two available seats.",
+  },
+  {
+    id: "semantic-zero", title: "Cooking show or genuine class within budget?",
+    filters: { ...initial, from: "2026-12-01", to: "2026-12-31", budgetEur: 1600 },
+    questions: ["A cooking class is essential. If nothing fits, what would the cheapest option cost if I only raised the budget? Keep my search unchanged."],
+    goal: "Distinguish weak keyword hits from a real class. Give the cheapest supported December option and explain the extra cost. Preserve all page filters.",
+    facts: "No confirmed cooking class within €1600. India offers a cooking show, Dominican Republic a dance class. Thailand 19-8 is €1999 (+€399) December 19–31. Costa Rica is €2579. Bali is unavailable in this window.",
   },
 ];
 

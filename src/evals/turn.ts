@@ -6,12 +6,12 @@ import type { Alternative } from "@/app/catalog/alternatives";
 import { defaultLimits, streamAgentTurn, type ChatThread } from "@/lib/agent/agent";
 import type { ChatEvent } from "@/lib/agent/chat-events";
 import { gatewayOptions } from "@/lib/agent/gateway";
-import { fixtureArgs, fixtureText, simulatedGateway } from "@/lib/agent/gateway.fixture";
-import { key, type Candidate, type Outcome } from "./grade";
+import { fixtureText, simulatedGateway } from "@/lib/agent/gateway.fixture";
+import type { Outcome } from "./grade";
 import type { startTrace } from "@/lib/agent/langfuse";
 import type { Step } from "./scenarios";
 
-export type Session = Pick<Outcome, "filters" | "checks"> & { thread: ChatThread };
+export type Session = Pick<Outcome, "filters"> & { thread: ChatThread };
 export type Usage = { input: number; output: number };
 
 type Playback = Pick<Step, "question" | "script" | "interruption">;
@@ -23,7 +23,7 @@ function scriptedModel(step: Playback) {
     if (typeof reply === "string") return [{ role: "assistant", content: fixtureText(reply, messages) }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: crypto.randomUUID(), type: "function",
-      function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
+      function: { name: reply.name, arguments: JSON.stringify(reply.args) },
     }] }];
   });
   return new ChatOpenAI({
@@ -50,8 +50,6 @@ function decode(value: unknown) {
 export async function play(step: Playback, session: Session, { apiKey, exportTrace, trace }: TrialOptions) {
   const events: ChatEvent[] = [];
   const explored: Departure[] = [];
-  const details: Candidate[] = [];
-  const searches = new Map<string, Candidate[][]>();
   const live = apiKey && step.question ? gatewayOptions(apiKey, { streamUsage: true }) : undefined;
   const limits = { ...live?.limits ?? defaultLimits };
   if (step.interruption === "model_calls") limits.modelCalls = 1;
@@ -68,7 +66,7 @@ export async function play(step: Playback, session: Session, { apiKey, exportTra
     const callbacks: ChatOpenAI["callbacks"] = [{
       handleChatModelStart(_model, batches) {
         calls++;
-        // Only count passages actually delivered to the model, once per tool response.
+        // Only count departures actually delivered to the model, once per tool response.
         const messages = batches.flat();
         for (const message of messages.slice(messages.findLastIndex(m => m.type === "human") + 1)) {
           if (!ToolMessage.isInstance(message) || seen.has(message.tool_call_id)) continue;
@@ -79,20 +77,7 @@ export async function play(step: Playback, session: Session, { apiKey, exportTra
             for (const row of data.results) explored.push(row.featuredDeparture);
             for (const offer of data.alternatives as Alternative[]) explored.push(offer.departure);
           }
-          if (data.itinerary) {
-            explored.push(...data.departures);
-            details.push({ tripId: data.id, excerpts: [
-              ...[data.title, data.shortDescription, data.description].map(text => ({ source: "Overview", text })),
-              ...data.itinerary.flatMap((day: { day: number; title: string; highlights: string[] }) =>
-                [day.title, ...day.highlights].map(text => ({ source: "Day " + day.day, text }))),
-            ] });
-          }
-          if (data.activity && data.candidates) {
-            const activity = key(data.activity);
-            const queries = searches.get(activity) ?? [];
-            queries.push(data.candidates);
-            searches.set(activity, queries);
-          }
+          if (data.itinerary) explored.push(...data.departures);
         }
       },
       handleToolStart(tool, input, runId, _parent, _tags, _metadata, name) {
@@ -125,15 +110,14 @@ export async function play(step: Playback, session: Session, { apiKey, exportTra
     const question = step.question;
     if (trace) callbacks.push(...trace.callbacks);
     const run = () => streamAgentTurn(question, {
-      model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, activityChecks: session.checks, thread: session.thread,
+      model, callbacks, limits, summaryTokens: live?.summaryTokens, currentSearch: session.filters, thread: session.thread,
     }, event => {
       trace?.record(event);
       events.push(event);
     });
     await (trace ? trace.run(run) : run());
   }
-  for (const queries of searches.values()) if (details.length) queries.push(details);
-  return { events, searches, explored, calls, limits, providerError, tools: [...tools.values()],
+  return { events, explored, calls, limits, providerError, tools: [...tools.values()],
     costUSD: calls && costs.length === calls ? costs.reduce((a, b) => a + b, 0) : null,
     usage: calls && responses === calls ? tokens : null };
 }

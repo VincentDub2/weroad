@@ -16,7 +16,7 @@ _Avoid_: Confirmed departure
 **Party size**: The number of travelers who need seats together on the same departure.\
 _Avoid_: Tour group size
 
-**Current search**: The traveler’s latest request, including their search text, dates, filters and refinements made in conversation. Changing how the results are displayed leaves the current search intact.
+**Current search**: The search text, dates and standard filters shared by the page and chat. The conversation separately remembers required experiences and preferences for recommendations.
 
 **Trip comparison**: A view of the trips in the current search that lets a traveler compare itineraries, dates, prices and available seats.
 
@@ -29,6 +29,8 @@ _Avoid_: Tour group size
 **Travel window**: The dates within which the traveler can complete the entire trip, including the first and last day.
 
 **Candidate trip**: A potentially relevant trip whose fit with the traveler’s requirements still needs checking.
+
+**Keyword**: A word or phrase the assistant looks up for one chat search. The page keeps the traveler’s own search text. A keyword hit can suggest a trip for review.
 
 **Activity evidence**: A passage in a trip’s title, description or itinerary that supports a specific activity. Evidence for one activity says nothing about whether a particular departure is available.
 

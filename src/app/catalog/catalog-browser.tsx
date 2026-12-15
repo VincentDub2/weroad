@@ -14,8 +14,6 @@ import { createTripSearch, type CurrentSearch, type TripResult } from "./current
 import { useSearchSession } from "./use-search-session";
 import { RankingControls, SearchControls } from "./search-controls";
 import { SearchAlternatives } from "./search-alternatives";
-import { ActivityControls, ActivityEvidence } from "./activity-controls";
-import { activityChecksIncomplete, searchWithActivityChecks } from "./activity-checks";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const euro = new Intl.NumberFormat("en-IE", {
@@ -67,7 +65,6 @@ function TripCard({ trip, onOpen, filters, compact = false, unavailable = false 
       ) : (
         <p className="catalog-description">{trip.shortDescription}</p>
       ))}
-      <ActivityEvidence evidence={trip.activityEvidence} />
       {!compact && filters.mood && <p className="catalog-mood">{filters.mood} · {trip.moods[filters.mood]}/100</p>}
       <div className="catalog-featured">
         <p><CalendarDays size={16} aria-hidden="true" /> {dates(departure)}</p>
@@ -199,10 +196,7 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
   const { session, update, reset } = chat;
   const { filters } = session;
   const [openTrip, setOpenTrip] = useState<BrowsableTrip>();
-  const searchCatalog = useMemo(() => createTripSearch(trips), [trips]);
-  const search = useMemo(() => (filters: CurrentSearch, exclusions?: Exclusions) =>
-    searchWithActivityChecks(searchCatalog, filters, session.activityChecks, exclusions), [searchCatalog, session.activityChecks]);
-  const incomplete = activityChecksIncomplete(filters.requiredActivities, session.activityChecks);
+  const search = useMemo(() => createTripSearch(trips), [trips]);
   const { results, exclusions } = useMemo(() => {
     if (session.results && session.exclusions) return { results: session.results, exclusions: session.exclusions };
     const exclusions: Exclusions = {};
@@ -238,12 +232,6 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
       {!session.open && (
         <section className="catalog-controls" aria-label="Search trips">
           <SearchControls filters={filters} update={update} />
-          <ActivityControls
-            activities={filters.requiredActivities}
-            remove={chat.removeActivity}
-            incomplete={incomplete}
-            hasMatches={results.length > 0}
-          />
           <div className="catalog-control-fields">
             <div className="catalog-simulation">
               <Info size={17} aria-hidden="true" />

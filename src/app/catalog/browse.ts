@@ -54,7 +54,7 @@ export function resolveDates({ referenceDate, relativeDates, from, to }: BrowseF
   };
 }
 
-export const exclusionReasons = ["query", "started", "soldOut", "closed", "seats", "dates", "budget", "activity"] as const;
+export const exclusionReasons = ["query", "started", "soldOut", "closed", "seats", "dates", "budget"] as const;
 type Exclusion = typeof exclusionReasons[number];
 export type Exclusions = Partial<Record<Exclusion, number>>;
 

@@ -70,8 +70,8 @@ test("the gateway receives chronological removals only for A and the authoritati
   assert.ok(result.summary.C.latencyMs > 0);
 });
 
-test("the paired suite resets between conversations and keeps the partial evidence control offline", async () => {
-  const { trials, summary, control } = await compareState();
+test("the paired suite resets between conversations", async () => {
+  const { trials, summary } = await compareState();
   assert.equal(trials.length, 10);
   for (const strategy of ["A", "C"] as const) {
     assert.equal(summary[strategy].exact, 15);
@@ -80,9 +80,6 @@ test("the paired suite resets between conversations and keeps the partial eviden
     assert.equal(turns.length, 28);
     assert.ok(turns.every(t => t.exact && !t.forgotten.length && !t.restored.length));
   }
-  assert.equal(control?.id, "partial");
-  assert.equal(control?.turns.length, 4);
-  assert.ok(control?.turns.every(t => !t.calls && !t.issues.length));
 });
 
 test("missing credentials, malformed proposals and provider failures cannot earn state credit", async t => {
@@ -123,13 +120,13 @@ test("the matched comparison excludes an outage and subsequent turns from the sa
 });
 
 
-test("a failed activity request cannot make a later manual date edit forget the activity", async t => {
+test("a failed chat-only request leaves the next manual date edit independent", async t => {
   configureGateway(t);
   t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
   const result = await compareState("hypothetical", true);
   for (const trial of result.trials) {
     assert.equal(trial.turns[0].failure, "provider");
-    assert.equal(trial.turns[1].exact, false);
+    assert.equal(trial.turns[1].exact, true);
     assert.deepEqual(trial.turns[1].forgotten, []);
   }
 });

@@ -1,4 +1,3 @@
-import type { ActivityChecks } from "@/app/catalog/activity-checks";
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessage, AIMessageChunk, RemoveMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
@@ -23,7 +22,6 @@ type TurnOptions = {
   model: BaseChatModel;
   callbacks?: BaseChatModel["callbacks"];
   currentSearch: CurrentSearch;
-  activityChecks?: ActivityChecks;
   thread?: ChatThread;
   summaryTokens?: number;
   limits?: typeof defaultLimits;
@@ -33,7 +31,7 @@ type TurnOptions = {
 export async function streamAgentTurn(
   question: string,
   {
-    model, callbacks, currentSearch, activityChecks = [], thread,
+    model, callbacks, currentSearch, thread,
     summaryTokens = defaultSummaryTokens, limits = defaultLimits, signal,
   }: TurnOptions,
   emit: EmitChatEvent,
@@ -45,7 +43,7 @@ export async function streamAgentTurn(
   if (!destinations.length && currentSearch.query) {
     destinations.push(...mentionedDestinations(currentSearch.query));
   }
-  const catalog = tripTools(currentSearch, emit, turnSignal, activityChecks);
+  const catalog = tripTools(currentSearch, emit, turnSignal);
   const articles = new Map<string, Faq>();
   const faqTool = tool(
     (input) => {

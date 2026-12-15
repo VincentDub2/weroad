@@ -10,7 +10,7 @@ import type { CurrentSearch, TripResult } from "./current-search";
 import type { Session } from "./search-session";
 
 const reasons = {
-  budget: "Over budget", dates: "Outside dates", seats: "Too few seats", activity: "Activity unverified",
+  budget: "Over budget", dates: "Outside dates", seats: "Too few seats",
   soldOut: "Sold out", closed: "Sales closed", started: "Already started", query: "Outside query",
 } satisfies Record<keyof Exclusions, string>;
 
@@ -46,7 +46,6 @@ function constraints(filters: CurrentSearch) {
     required.push("Up to €" + filters.budgetEur.toLocaleString("en-IE") +
       (filters.budgetScope === "party" ? " for the party" : " per person"));
   }
-  for (const activity of filters.requiredActivities ?? []) required.push(travelLabel(activity, "Activity hidden"));
   return required.filter(Boolean).join(" · ");
 }
 
@@ -67,7 +66,6 @@ const toolLabels = {
   searchFaqs: { action: "Read only", unit: "article" },
   getTripDetails: { action: "Read only", unit: "departure" },
   showTrips: { action: "Shown", unit: "trip" },
-  findActivityEvidence: { action: "Read only", unit: "candidate" },
   searchTrips: { action: "Explored", unit: "trip" },
   updateSearchFilters: { action: "Applied", unit: "trip" },
 } satisfies Record<ToolResult["tool"], { action: string; unit: string }>;
@@ -85,7 +83,7 @@ function ToolRow({ event }: { event: ToolResult }) {
       </div>
       <p>
         {event.fields?.length ? event.fields.join(", ") + " · " : ""}
-        {event.rejected ? "Search unchanged" : count(event.count, event.candidates ? "candidate" : unit)}
+        {event.rejected ? "Search unchanged" : count(event.count, unit)}
         {event.alternatives ? " · " + count(event.alternatives, "alternative") : ""}
       </p>
       {event.exclusions && Object.keys(event.exclusions).length > 0 && (

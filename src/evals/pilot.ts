@@ -8,7 +8,6 @@ import { trips } from "@/app/catalog/sample-catalog";
 import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
 import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
 import { systemPrompt } from "@/lib/agent/prompt";
-import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { createTripSearch } from "@/app/catalog/current-search";
 import type { LiveCase } from "./scenarios";
 import { checkInventory } from "./grade";
@@ -26,14 +25,14 @@ export async function recordConversation(scenario: LiveCase, apiKey: string, con
     let manualEdit: { change: NonNullable<typeof change>; featured: string[] } | undefined;
     if (change) {
       session = editSearch(session, "budgetEur" in change ? { budgetEur: change.budgetEur ?? undefined } : change);
-      const results = searchWithActivityChecks(search, session.filters, session.activityChecks);
+      const results = search(session.filters);
       manualEdit = { change, featured: results.map(t => t.featuredDeparture.id) };
     }
     const before = session.filters;
     const trace = startTrace(config, thread.id, { question, currentSearch: before });
     const start = performance.now();
     const { events, tools, usage, calls, costUSD } = await play({ question },
-      { filters: before, checks: session.activityChecks, thread }, { apiKey, trace });
+      { filters: before, thread }, { apiKey, trace });
     const ms = Math.round(performance.now() - start);
     const exportFailed = await trace.send().then(() => false, () => true);
     const violations = new Set<string>();
@@ -41,7 +40,7 @@ export async function recordConversation(scenario: LiveCase, apiKey: string, con
     for (const event of events) {
       if (event.type === "search_updated") {
         session = applySearchUpdate(session, event);
-        updates.push({ filters: event.filters, count: event.results.length, checks: event.activityChecks });
+        updates.push({ filters: event.filters, count: event.results.length });
         for (const trip of event.results) {
           for (const d of [trip.featuredDeparture, ...trip.departures]) {
             const issue = checkInventory(d, trip.id, event.filters);

@@ -168,7 +168,7 @@ test("hypothetical exploration and trip details leave the current search unchang
   let exploredTrip: number;
   const gateway = simulatedGateway(({ messages }, call) => {
     const results = messages.filter(({ role }) => role === "tool");
-    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", february)] }];
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: february })] }];
     if (call === 2) {
       const result = JSON.parse(results[0].content);
       exploredTrip = result.results[0].id;
@@ -194,9 +194,9 @@ test("saved context counts all matches and ignores hypothetical results, cards a
   const prompts: string[] = [];
   const gateway = simulatedGateway(({ messages }, call) => {
     prompts.push(messages[0].content);
-    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "Bali" })] }];
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: { query: "Bali" } })] }];
     if (call === 2) return [{ role: "assistant", tool_calls: [
-      tripCall("updateSearchFilters", { changes: { budgetEur: 1 }, removeActivities: ["kayaking"] }),
+      tripCall("updateSearchFilters", { changes: { from: "2028-01-01", to: "2027-01-01" } }),
     ] }];
     const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
     return [{ role: "assistant", content: "Bali is another option." + ref }];
@@ -210,7 +210,7 @@ test("saved context counts all matches and ignores hypothetical results, cards a
   assert.equal(prompts.length, 3);
   assert.equal(new Set(prompts).size, 1);
   const context = JSON.parse(prompts[0].split("\n").at(-1)!);
-  assert.equal(context.exactMatchCount, 5);
+  assert.equal(context.availableTripCount, 5);
   assert.equal(context.query, "hiking");
   assert.equal(context.from, null);
   assert.equal(context.to, null);
@@ -235,8 +235,7 @@ test("the model sees the effective month and party budget while the stored prese
   assert.deepEqual(events.find(e => e.type === "search_updated")?.filters, { ...filters, relativeDates: "next-month" });
   assert.deepEqual(JSON.parse(prompts[1].split("\n").at(-1)!), {
     ...filters, relativeDates: "next-month", from: "2026-11-01", to: "2026-11-30",
-    requiredActivities: [], mood: null, feature: "cheapest", exactMatchCount: 1,
-    activityChecksIncomplete: false, activityChecks: [],
+    mood: null, feature: "cheapest", availableTripCount: 1,
   });
 });
 
@@ -311,8 +310,7 @@ test("prior turns are context while a manual budget removal stays in force", asy
   const cleared = JSON.parse(prompts[1].split("\n").at(-1)!);
   assert.deepEqual(cleared, {
     ...withoutBudget, budgetEur: null, budgetScope: "person", dateMode: "window", relativeDates: null,
-    requiredActivities: [], mood: null, feature: "cheapest", exactMatchCount: 1,
-    activityChecksIncomplete: false, activityChecks: [],
+    mood: null, feature: "cheapest", availableTripCount: 1,
   });
   assert.deepEqual(JSON.parse(prompts[2].split("\n").at(-1)!), { ...cleared, ...february });
   assert.doesNotMatch(prompts[2], /2027-01-01/);
@@ -461,7 +459,7 @@ test("inspection reports the applied search and FAQ lookup without exposing priv
 test("zero-result exploration and application count only the exact search exclusions", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_, call) => {
-    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { budgetEur: 800 })] }];
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: { budgetEur: 800 } })] }];
     if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 1)] }];
     return [{ role: "assistant", content: "Bali would be €129 over your budget." }];
   });
@@ -543,7 +541,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
   for (let i = 0; i < 9; i++) await readEvents(await POST(searchRequest("Previous question " + i, january, id, i > 0)));
   mock.mock.restore();
   const gateway = simulatedGateway((_, call) => call <= 2
-    ? [{ role: "assistant", tool_calls: [{ ...tripCall("searchTrips", call === 1 ? {} : february), id: "call-" + call }] }]
+    ? [{ role: "assistant", tool_calls: [{ ...tripCall("searchTrips", call === 1 ? {} : { changes: february }), id: "call-" + call }] }]
     : [{ role: "assistant", content: "Here are the options." }]);
   const requests: { messages: object[]; tools: { function: { name: string } }[]; tool_choice?: unknown }[] = [];
   const readTrace = captureTrace(t, (input, init) => {
@@ -555,7 +553,7 @@ test("every generation matches the gateway's complete history, tool exchanges an
   assert.deepEqual(spans.map(span => span.type), ["agent", "generation", "tool", "generation", "tool", "generation"]);
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[0].tools.map(tool => tool.function.name).sort(),
-    ["findActivityEvidence", "getTripDetails", "searchFaqs", "searchTrips", "updateSearchFilters"]);
+    ["getTripDetails", "searchFaqs", "searchTrips", "updateSearchFilters"]);
   for (const [index, request] of requests.entries()) {
     const input = JSON.parse(spans[1 + 2 * index].input);
     assert.deepEqual(input.tools, request.tools);
@@ -694,14 +692,14 @@ test("the turn deadline covers retry backoff and reports an elapsed interruption
 
 test("a rejected tool explains its own failure even if the agent recovers", async t => {
   const gateway = simulatedGateway((_, call) => call === 1
-    ? [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { removeActivities: ["kayaking"] })] }]
+    ? [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: {} })] }]
     : [{ role: "assistant", content: "Please search again." }]);
   const readTrace = captureTrace(t, gateway.fetch);
   await readEvents(await POST(searchRequest("Show me Bali.")));
   const [turn, , rejected] = readTrace();
   assert.equal(turn.level, undefined);
   assert.equal(rejected.level, "ERROR");
-  assert.match(rejected.status_message, /inactive/);
+  assert.match(rejected.status_message, /Supply filter changes/);
   assert.equal(JSON.parse(rejected.output).error, rejected.status_message);
 });
 
@@ -769,7 +767,7 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
         return [{ role: "assistant", content: "Flights are not included.[faq:f1]" + ref }];
       }
       case 2: return [{ role: "assistant", tool_calls: [
-        tripCall("searchTrips", { budgetEur: 800 }),
+        tripCall("searchTrips", { changes: { budgetEur: 800 } }),
         tripCall("getTripDetails", { tripId: 15 }, 1),
         tripCall("updateSearchFilters", { changes: { budgetEur: 800 } }, 2),
       ] }];
@@ -852,7 +850,7 @@ test("a reference selects the requested Bali result set even after searching ano
     const gateway = simulatedGateway(({ messages }, call) => {
       const sets = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
       if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
-      if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", february)] }];
+      if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: february })] }];
       const ref = sets[index].results[0].ref;
       const other = sets[1 - index].results[0].ref;
       return [{ role: "assistant", content: "Here is Bali." + ref + other }];
@@ -951,7 +949,7 @@ test("an earlier result set cannot offer too few seats after a party size update
 test("maybe hiking stays text-only when the model omits a reference", async t => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_, call) => call === 1
-    ? [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "hiking" })] }]
+    ? [{ role: "assistant", tool_calls: [tripCall("searchTrips", { changes: { query: "hiking" } })] }]
     : [
       { role: "assistant", content: "Here are three options from your search:\n\n1. **Peru 360°: Machu Picchu, Rainbow Mountain" },
       { content: " and Lake Titicaca** – from €2,189 for the Jan 7, 2027 departure.\n" },
@@ -973,7 +971,7 @@ test("a priced list cannot bypass an explicit text-only request, rejected select
   for (const mode of ["text only", "no cards", "ambiguous", "rejected", "wrong price", "wrong title", "explicit"]) {
     const gateway = simulatedGateway(({ messages }, call) => {
       if (call === 1 || (mode === "ambiguous" && call === 2)) {
-        return [{ role: "assistant", tool_calls: [tripCall("searchTrips", call === 1 ? {} : { budgetEur: 950 })] }];
+        return [{ role: "assistant", tool_calls: [tripCall("searchTrips", call === 1 ? {} : { changes: { budgetEur: 950 } })] }];
       }
       const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
       const marker = mode === "explicit" ? ref : mode === "rejected" ? "[trip:stale]" : "";
@@ -1015,7 +1013,7 @@ for (const capture of [false, true]) {
     const events = await readEvents(await POST(searchRequest("Next", january, id, true, selected)));
     assert.deepEqual(requests.map(r => r.model), ["alibaba/qwen4-max", selected, selected]);
     assert.deepEqual(events.filter(e => e.type === "text_delta"), [{ type: "text_delta", text: "Public answer" }]);
-    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [5, 0, 5]);
+    assert.deepEqual(requests.map(r => r.tools?.length ?? 0), [4, 0, 4]);
     assert.deepEqual(spans.map(s => s.name), ["chat-summary", "chat-model", "trip-search"]);
     assert.equal(delivery.mock.callCount(), 2);
     const [summary, model, root] = spans;

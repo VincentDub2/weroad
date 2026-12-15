@@ -18,22 +18,20 @@ function search(f: CurrentSearch) {
   return [f.query, [f.from, f.to].filter(Boolean).join(" to "), f.relativeDates,
     f.partySize + (f.partySize === 1 ? " traveler" : " travelers"),
     f.budgetEur !== undefined && "€" + f.budgetEur + (f.budgetScope === "party" ? " total" : " per person"),
-    f.mood, f.requiredActivities?.length && "Required • " + f.requiredActivities.join(", ")].filter(Boolean).join(" · ");
+    f.mood].filter(Boolean).join(" · ");
 }
 
 function toolLine(tool: Turn["tools"][number]) {
   const input = tool.input as Record<string, unknown> | undefined;
   const output = tool.output as {
-    count?: number; activityChecksIncomplete?: boolean; candidates?: unknown[]; error?: string; departures?: unknown[];
+    candidateCount?: number; availableTripCount?: number; error?: string; departures?: unknown[];
     cards?: { departureId: string }[]; results?: { featuredDeparture: { id: string } }[];
     alternatives?: { departure: { id: string }; gapEur?: number }[];
   } | undefined;
   const args = JSON.stringify(input?.tripIds ?? input);
   const detail = tool.error ? "tool error" : output?.error ?? output?.cards?.map(c => c.departureId).join(", ")
-    ?? (output?.candidates ? output.candidates.length + " candidates"
-      : output?.departures ? output.departures.length + " eligible departures"
-      : output?.count !== undefined ? [output.count + (output.count === 1 ? " match" : " matches"),
-        output.activityChecksIncomplete && "activity checks incomplete",
+    ?? (output?.departures ? output.departures.length + " eligible departures"
+      : output?.candidateCount !== undefined ? [output.candidateCount + " candidates / " + output.availableTripCount + " available",
         output.results?.map(t => t.featuredDeparture.id).join(", "),
         ...output.alternatives?.map(a => a.departure.id + (a.gapEur ? " (+€" + a.gapEur + ")" : " (date change)")) ?? [],
       ].filter(Boolean).join(" · ") : "see JSON");
@@ -86,12 +84,6 @@ export function conversationReport(raw: Recording, assessment: Assessment) {
     }
     if (t.interruption) lines.push("**Interrupted** · " + t.interruption.reason, "");
     if (!t.cards.length) lines.push("No cards displayed.", "");
-    for (const check of t.updates.at(-1)?.checks ?? []) {
-      lines.push("", "**Accepted evidence for " + check.activity + "**", "");
-      for (const { tripId, evidence } of check.reviews) {
-        if (evidence) lines.push("- Trip " + tripId + " · " + evidence.source + " · “" + evidence.text + "”");
-      }
-    }
     for (const source of t.sources) lines.push("- " + source.title + " · " + source.url);
     lines.push("", "**Search after the turn** · " + (t.updates.length ? search(t.after) : "Unchanged"), "",
       "**Tool calls**", "", ...t.tools.map(toolLine), t.tools.length ? "" : "None", "");

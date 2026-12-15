@@ -10,7 +10,7 @@ export function loadSession(storage?: SessionStorage) {
     const data = JSON.parse(raw);
     const restored = savedSession.parse(data);
     if (data.version !== 2) {
-      return { ...freshSession(restored.filters), activityChecks: restored.activityChecks, open: restored.open };
+      return { ...freshSession(restored.filters), open: restored.open };
     }
     const last = restored.turns.at(-1);
     if (restored.streaming && last) last.status = interruptedMessage;
@@ -31,11 +31,11 @@ export function createSessionStorage(storage?: SessionStorage) {
     pending = undefined;
   }
 
-  function save({ sessionId, pendingDeletion, filters, model, activityChecks, turns, draft, open, streaming }: Session) {
+  function save({ sessionId, pendingDeletion, filters, model, turns, draft, open, streaming }: Session) {
     cancel();
     try {
       (storage ?? sessionStorage).setItem(storageKey, JSON.stringify({
-        version: 2, sessionId, pendingDeletion, filters, model, activityChecks, turns, draft, open, streaming,
+        version: 2, sessionId, pendingDeletion, filters, model, turns, draft, open, streaming,
       }));
     } catch {
       // The in-memory session still works if browser storage is full or unavailable.

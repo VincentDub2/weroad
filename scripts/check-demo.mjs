@@ -9,7 +9,7 @@ const load = createRequire(import.meta.url);
 const { chromium, devices } = load("playwright");
 const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
-const { fixtureArgs, fixtureText, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
+const { fixtureText, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
 const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
 const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];
@@ -38,7 +38,7 @@ function gateway() {
     }
     if (messages[start].content === "Help me") reply = "Any activities you’re interested in?";
     if (messages[start].content === "maybe hiking") {
-      if (!tools.length) reply = { name: "searchTrips", args: { query: "hiking" } };
+      if (!tools.length) reply = { name: "searchTrips", args: { changes: { query: "hiking" } } };
       else reply = "Peru and Ecuador have longer hikes.{{0:20}}{{0:39}}Italy is a lighter option.{{0:1}}";
     }
     if (messages[start].content === thailand) {
@@ -54,7 +54,7 @@ function gateway() {
     if (typeof reply === "string") return [{ role: "assistant", content: fixtureText(reply, messages) }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: "demo-" + call, type: "function",
-      function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
+      function: { name: reply.name, arguments: JSON.stringify(reply.args) },
     }] }];
   });
   return createServer(async (req, res) => {
@@ -287,8 +287,6 @@ async function journey(page, enabled) {
     assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth));
     await expect(cards.last()).toContainText("3–10 Feb 2027");
     await expect(cards.last()).toContainText("€929");
-    await cards.last().getByText("Required activity evidence").click();
-    await expect(cards.last().getByRole("listitem")).toContainText("Balinese Cooking Class");
     await departures(page, cards.last(), ["15-10"]);
     await chat.fill("Keep my draft");
     await button("Back to search").click();
@@ -329,7 +327,7 @@ async function journey(page, enabled) {
     assert.equal(posts[2].model, "alibaba/qwen4-max");
     assert.equal(posts[2].sessionId, posts[0].sessionId);
     assert.equal(posts[2].currentSearch.budgetEur, 800);
-    assert.deepEqual(posts[2].currentSearch.requiredActivities, ["cooking class"]);
+    assert.deepEqual(posts[2].currentSearch, { ...posts[1].currentSearch, from: "2027-02-01", to: "2027-02-28", budgetEur: 800 });
     assert.equal(posts[3].currentSearch.budgetEur, 800);
     await ask(2);
     await expect(cards).toHaveCount(2);
