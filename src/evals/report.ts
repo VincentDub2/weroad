@@ -71,7 +71,9 @@ export function conversationReport(raw: Recording, assessment: Assessment) {
   lines.push("## Conversation", "");
   turns.forEach((t, i) => {
     lines.push("### Turn " + (i + 1), "", "[Langfuse trace](" + t.traceUrl + ") · `" + t.traceId + "`" +
-      (t.exportFailed ? " · Export failed" : ""), "", "**Starting search** · " + search(t.before), "",
+      (t.exportFailed ? " · Export failed" : ""), "", ...(t.manualEdit ? ["**Manual edit** · `" + JSON.stringify(t.manualEdit.change) + "` · Featured departures · " +
+        (t.manualEdit.featured.join(", ") || "none"), ""] : []),
+      "**Starting search** · " + search(t.before), "",
       "**Traveler**", "", quote(t.question), "", "**Assistant**", "", quote(t.answer || "(no visible text)"), "");
     if (t.interruption) lines.push("**Interrupted** · " + t.interruption.reason, "");
     if (!t.cards.length) lines.push("No cards displayed.", "");
@@ -105,7 +107,7 @@ export function summaryReport(run: { started: string; model: string }, results: 
   const counts = Object.entries(Object.groupBy(results, r => verdict(r.raw, r.assessment)));
   const failures = results.flatMap(r => r.assessment.decision?.failures.map(f =>
     "- [" + r.raw.scenario.title + "](" + r.raw.scenario.id + ".md) · Turn " + f.turn + " · " + f.category + " — " + f.observation) ?? []);
-  return ["# WeRoad agent pilot", "", run.started + " · [Run configuration](../run.json)", "",
+  return ["# WeRoad agent benchmark", "", run.started + " · [Run configuration](../run.json)", "",
     "**" + counts.map(([key, group]) => group!.length + " " + key).join(" · ") + "**", "",
     "| Conversation | Verdict | Turns | Agent time | Agent cost | Judge cost |", "|---|---|---:|---:|---:|---:|",
     ...results.map(({ raw, assessment }) => "| [" + raw.scenario.title + "](" + raw.scenario.id + ".md) | " +

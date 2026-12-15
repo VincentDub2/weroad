@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { LangfuseSpanProcessor } from "@langfuse/otel";
 import { simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { trips } from "@/app/catalog/sample-catalog";
-import { pilot, initial } from "./scenarios";
+import { benchmark, pilot, initial } from "./scenarios";
 import { recordConversation } from "./pilot";
 import { checkInventory } from "./grade";
 
@@ -91,4 +91,28 @@ test("rejudging immutable JSON uses the selected judge once per run and never ca
   assert.ok(failed.error);
   assert.equal(verdict(raw, failed), "UNKNOWN");
   assert.equal(mock.mock.callCount(), 3);
+});
+
+test("the 12-case benchmark applies manual edits without sending goals to the agent", async t => {
+  assert.equal(new Set(benchmark.map(c => c.id)).size, 12);
+  assert.deepEqual(benchmark.slice(0, 3), pilot);
+  assert.equal(benchmark.flatMap(c => c.questions).length, 24);
+  const scenario = benchmark.find(c => c.id === "manual-clear")!;
+  t.mock.method(LangfuseSpanProcessor.prototype, "onEnd", () => {});
+  t.mock.method(LangfuseSpanProcessor.prototype, "forceFlush", async () => {});
+  const prompts: string[] = [];
+  const gateway = simulatedGateway(({ messages }) => {
+    prompts.push(messages[0].content);
+    return [{ role: "assistant", content: "[TRIP] OK" }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const raw = await recordConversation(scenario, "fixture", {
+    publicKey: "test", secretKey: "test", base: "https://fixture.invalid", project: "pilot", capture: true,
+  });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /"budgetEur":1000/);
+  assert.doesNotMatch(prompts[1], /"budgetEur"/);
+  assert.ok(!prompts.join("").includes(scenario.goal));
+  assert.deepEqual(raw.turns[1].manualEdit, { change: { budgetEur: null }, featured: ["15-9"] });
+  assert.equal(raw.turns[1].before.query, "Bali");
 });
