@@ -2,8 +2,8 @@
 
 import { ArrowDownLeft, ArrowLeft, ArrowUp, ExternalLink, MessageCircle, Square, SquarePen } from "lucide-react";
 import { AlertDialog } from "radix-ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { answerParts, maxQuestionLength, missingKeyMessage, type ChatEvent, type Recommendations } from "@/lib/agent/chat-events";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -250,12 +250,16 @@ export function TripAssistant({ chat, renderRecommendations, inspector }: {
                   <p className="max-w-[85%] self-end rounded-3xl bg-[#f3f5f8] px-5 py-3 leading-6 wrap-anywhere">
                     <span className="sr-only">You asked. </span>{question}
                   </p>
-                  {answer && (
-                    <p className="max-w-prose self-start leading-7 wrap-anywhere whitespace-pre-wrap">
-                      <span className="sr-only">WeRoad assistant. </span>{answer}
-                    </p>
-                  )}
-                  {recommendations && renderRecommendations(recommendations)}
+                  {Array.from(answerParts(answer, recommendations), ({ text, card }, i) => (
+                    <Fragment key={card?.id ?? "tail"}>
+                      {text.trim() && (
+                        <p className="max-w-prose self-start leading-7 wrap-anywhere whitespace-pre-wrap">
+                          {i === 0 && <span className="sr-only">WeRoad assistant. </span>}{text.trim()}
+                        </p>
+                      )}
+                      {card && recommendations && renderRecommendations({ filters: recommendations.filters, trips: [card] })}
+                    </Fragment>
+                  ))}
                   {sources.map((source) => (
                     <a
                       key={source.url}

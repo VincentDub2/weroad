@@ -75,7 +75,7 @@ The CLI and JSON `summary.checks` report three outcomes. Each row counts steps t
 | Search state management | 71/71 | Applied changes and preserved constraints across manual and chat steps, excluding the nine standalone retrieval probes |
 | Presentation decisions | 10/10 | Ordered departure IDs from `trips_shown` on explicitly labeled turns. An empty expectation requires a reply without cards. |
 
-Only a successful agent call to `showTrips` can produce `trips_shown`. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without that call. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
+Each valid inline selection produces a cumulative `trips_shown` snapshot. The final snapshot gives the ordered cards, and each card’s `offset` positions it within the answer in the Markdown report. The [presentation control](../src/evals/evaluations.test.ts) replays the same priced Bali list with and without an explicit reference. Omitting it fails presentation alone. Selecting the expected departure passes all three checks.
 
 Compare `featured` (current catalog results) with `shown` (cards in this reply) and `expectedCards` (the presentation label). In `january-cheapest`, the agent explores January and February for Bali and must show January’s cheaper departure. In `hypothetical`, it can show Bali while the current search still requires kayaking. Scripted results check the application and grader. Live runs measure the model’s choices.
 

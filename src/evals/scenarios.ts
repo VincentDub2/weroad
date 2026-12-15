@@ -26,7 +26,7 @@ export const probes: [string, string, string[]][] = [
 ];
 
 type Change = Partial<CurrentSearch>;
-type Call = { name: string; args: object; resultIndex?: number; reviews?: ActivityReviews };
+type Call = { name: string; args: object; reviews?: ActivityReviews };
 export type Step = {
   edit?: Change;
   reset?: boolean;
@@ -58,7 +58,6 @@ const update = (changes: object) => ({ name: "updateSearchFilters", args: { chan
 const add = (...reviews: ActivityReviews) => ({ name: "updateSearchFilters", args: {}, reviews });
 const dropKayak = { name: "updateSearchFilters", args: { removeActivities: [kayak] } };
 const explore = (args = {}) => ({ name: "searchTrips", args });
-const show = (resultIndex: number, ...tripIds: number[]) => ({ name: "showTrips", resultIndex, args: { tripIds } });
 const retrieve = (activity: string, query = activity) => ({ name: "findActivityEvidence", args: { activity, query } });
 const flights = { name: "searchFaqs", args: { query: "flights included", destination: null } };
 const flightAnswer = "[FAQ 1] International flights are not included.";
@@ -111,7 +110,7 @@ export const scenarios: Scenario[] = [
   { id: "january-cheapest", steps: [
     edit(bali, ["15-9"], { departures: ["15-6", "15-8", "15-9"] }),
     chat("Compare January and February without changing my search. Show only the cheaper month’s trip card.",
-      [explore(), explore(february), show(0, 15), "Bali costs €879 in January and €929 in February."],
+      [explore(), explore(february), "Bali costs €879 in January and €929 in February.{{0:15}}"],
       bali, ["15-9"], { shown: ["15-9"], hypothetical: { "15-10": february } }),
   ] },
   { id: "january-earliest", steps: [edit({ ...bali, feature: "earliest" }, ["15-6"])] },
@@ -139,9 +138,9 @@ export const scenarios: Scenario[] = [
     edit({ budgetEur: undefined }, ["15-9"], { expected: { ...initial, query: "Bali", ...january } }),
     chat("Switch to February 2027.", [update(february), "Bali is €929."], { query: "Bali", ...february }, ["15-10"])] },
   { id: "bali-recovery", steps: [edit(bali, ["15-9"]),
-    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), show(0, 15), "Bali has a class."],
+    chat("I need a cooking class. Show me a trip.", [retrieve(cooking), add(classReviews), "Bali has a class.{{0:15}}"],
       { ...bali, ...justClass }, ["15-9"], { evidence: [cooking], shown: ["15-9"] }),
-    chat("Change to February 2027 and show me a trip.", [update(february), show(0, 15), "Bali is €929."], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
+    chat("Change to February 2027 and show me a trip.", [update(february), "Bali is €929.{{0:15}}"], { ...febBali, ...justClass }, ["15-10"], { shown: ["15-10"] }),
     chat("Lower my cap to €800.", [update({ budgetEur: 800 }), "Bali at €929 would be €129 over."],
       { ...low, ...justClass }, [], gap),
     chat("Yes, raise it to €929.", [update({ budgetEur: 929 }), "Bali fits."],
@@ -153,15 +152,15 @@ export const scenarios: Scenario[] = [
     ], fixed, ["12-10"], { hypothetical: { "3-9": { query: "Morocco" }, "17-6": { query: "Romania" } }, claims: [/Morocco/i, /Romania/i, /1,?198/, /1,?078/] })] },
   { id: "refuse-compromise", steps: [edit(low), chat("What would fit if I spent more?",
     [explore(), "Bali at €929 would cost €129 extra."], low, [], gap),
-    chat("No, leave the cap alone.", ["[TRIP] I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
+    chat("No, leave the cap alone.", ["I'll keep your cap."], low, [], { offers: gap.offers, shown: [] })] },
   budget("snorkeling", "snorkelling"), budget("snorkelling", "snorkeling"),
   { id: "hypothetical", steps: [
     chat("I need both kayaking and a cooking class.", [retrieve(kayak), retrieve(cooking), add(kayakReviews, classReviews),
       "Costa Rica offers both."], both, ["13-5"], { evidence: both.requiredActivities }),
     edit(january, ["13-9"], { expected: { ...initial, ...both, ...january } }),
-    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), show(0, 15), "Bali would be cheaper."],
+    chat("Would dropping kayaking give me cheaper options? Show only the cheapest one.", [explore(justClass), "Bali would be cheaper.{{0:15}}"],
       { ...both, ...january }, ["13-9"], { shown: ["15-9"], hypothetical: { "15-9": justClass }, claims: [/Bali/i] }),
-    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, show(0, 15, 13), "Bali and Costa Rica fit."],
+    chat("Yes, drop kayaking. Keep the cooking class. Show Bali first, then Costa Rica.", [dropKayak, "Bali{{0:15}} and Costa Rica{{0:13}} fit."],
       { ...justClass, ...january }, ["13-9", "15-9"], { shown: ["15-9", "13-9"] }),
     edit(november, ["19-3"], { expected: { ...initial, ...justClass, ...november } }),
   ] },

@@ -9,7 +9,7 @@ const load = createRequire(import.meta.url);
 const { chromium, devices } = load("playwright");
 const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
-const { fixtureArgs, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
+const { fixtureArgs, fixtureText, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
 const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
 const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];
@@ -20,40 +20,38 @@ const url = "http://127.0.0.1:" + port;
 function gateway() {
   const mock = simulatedGateway(({ messages }, call) => {
     if (messages.length === 1 && messages[0].content.startsWith("Summarize this travel conversation")) {
-      assert.match(messages[0].content, /showTrips/);
+      assert.match(messages[0].content, /displayed trip cards/);
       return [{ role: "assistant", content: "Private summary of the hiking cards. Peru was first." }];
     }
     const start = messages.findLastIndex(m => m.role === "user");
     const step = [...bali, mixed, explore].find(s => s.question === messages[start].content);
     const tools = messages.slice(start + 1).filter(m => m.role === "tool");
     let reply = step?.script[tools.length];
-    if (messages[start].content === "Describe the walk") reply = "[TRIP] " + "Trail description. ".repeat(1400);
+    if (messages[start].content === "Describe the walk") reply = "Trail description. ".repeat(1400);
     if (messages[start].content === "Which was first?") {
       assert.ok(messages.some(m => m.content.includes("Private summary")));
       assert.ok(!messages.some(m => m.content.includes("Trail description")));
-      reply = "[TRIP] Peru was first.";
+      reply = "Peru was first.";
     }
     if (messages[start].content === "Slow reply") {
       reply = tools.length ? "This answer should be discarded" : { name: "searchTrips", args: {} };
     }
-    if (messages[start].content === "Help me") reply = "[TRIP] Any activities you’re interested in?";
+    if (messages[start].content === "Help me") reply = "Any activities you’re interested in?";
     if (messages[start].content === "maybe hiking") {
       if (!tools.length) reply = { name: "searchTrips", args: { query: "hiking" } };
-      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [20, 39, 1] } };
-      else reply = "Peru and Ecuador have longer hikes. Italy is a lighter option.";
+      else reply = "Peru and Ecuador have longer hikes.{{0:20}}{{0:39}}Italy is a lighter option.{{0:1}}";
     }
     if (messages[start].content === thailand) {
       if (!tools.length) reply = { name: "searchTrips", args: {} };
-      else if (tools.length === 1) reply = { name: "showTrips", resultIndex: 0, args: { tripIds: [19] } };
-      else if (tools.length === 2) reply = { name: "getTripDetails", args: { tripId: 19 } };
+      else if (tools.length === 1) reply = { name: "getTripDetails", args: { tripId: 19 } };
       else {
-        const { departures } = JSON.parse(tools[2].content);
+        const { departures } = JSON.parse(tools[1].content);
         assert.deepEqual(departures.map(d => d.id), ["19-3"]);
-        reply = "Thailand " + departures[0].id + " costs €" + departures[0].priceEur + " per person.";
+        reply = "Thailand " + departures[0].id + " costs €" + departures[0].priceEur + " per person.{{0:19}}";
       }
     }
     assert.ok(reply, "Unexpected demo turn");
-    if (typeof reply === "string") return [{ role: "assistant", content: reply }];
+    if (typeof reply === "string") return [{ role: "assistant", content: fixtureText(reply, messages) }];
     return [{ role: "assistant", tool_calls: [{
       index: 0, id: "demo-" + call, type: "function",
       function: { name: reply.name, arguments: JSON.stringify(fixtureArgs(reply, messages)) },
@@ -251,7 +249,7 @@ async function journey(page, enabled) {
       const step = bali[index];
       await chat.fill(step.question);
       await button("Send question").click();
-      await expect(log).toContainText(step.script.at(-1));
+      await expect(log).toContainText(step.script.at(-1).split("{{")[0]);
       await expect(button("Send question")).toBeVisible();
       await expect(budget).toHaveCount(0);
     }
@@ -360,6 +358,12 @@ async function discovery(page) {
     await expect(button("Send question")).toBeVisible();
     await expect(cards).toHaveCount(question === "Help me" ? 0 : 3);
   }
+  async function checkInlineOrder() {
+    const log = page.getByRole("log");
+    await expect(log).not.toContainText("[trip:");
+    await expect(log).toContainText(/longer hikes\.[\s\S]*Peru 360[\s\S]*Ecuador 360[\s\S]*lighter option\.[\s\S]*Italy Express/);
+  }
+  await checkInlineOrder();
   await expect(cards.getByRole("heading")).toHaveText([/^Peru 360/, /^Ecuador 360/, /^Italy Express/]);
   await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
   await button("Developer panel").click();
@@ -375,6 +379,7 @@ async function discovery(page) {
   }
   await expect(page.getByRole("log")).toContainText("Peru was first.");
   await page.reload();
+  await checkInlineOrder();
   await expect(cards).toContainText(["€2,189", "€4,429", "€719"]);
   await expect(page.getByRole("log")).toContainText("Trail description");
   await expect(page.getByRole("log")).not.toContainText("Private summary");
@@ -559,7 +564,6 @@ async function availability(page) {
   await checkThailand(log);
   await page.getByRole("button", { name: "Developer panel" }).click();
   const panel = page.getByRole("region", { name: "Search inspection" });
-  await expect(panel).toContainText("showTrips");
   await expect(panel).toContainText("Shown");
   await page.getByRole("button", { name: "Back to search" }).click();
   await page.getByRole("spinbutton", { name: "Max budget (€)" }).fill("1400");

@@ -23,10 +23,9 @@ Answer policy questions using the relevant WeRoad FAQs.
 
 ## Presentation
 
-Use trip cards when recommending specific trips.
+When recommending specific trips, insert [trip:REF] where each card belongs. Replace REF with the exact ref from searchTrips or updateSearchFilters this turn. Use up to three distinct results from one search. Omit cards for text-only replies.
 Explain why the recommendations fit the traveler's needs.
 
-## Response markers
+## FAQ citations
 
-Start a supported FAQ or mixed answer with one source marker such as [FAQ 1], using the supporting article's ID. For a mixed request with an unsupported FAQ, start with [FAQ unavailable] and continue with the trip answer. Omit FAQ markers otherwise.
-For any reply without a tool call this turn, the very first characters must be [TRIP].`;
+Start a supported FAQ or mixed answer with one source marker such as [FAQ 1], using the supporting article's ID. For a mixed request with an unsupported FAQ, start with [FAQ unavailable] and continue with the trip answer. Omit FAQ markers otherwise.`;

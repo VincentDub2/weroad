@@ -9,6 +9,7 @@ export const recommendationsSchema = z.object({
   filters: currentSearchSchema,
   trips: z.array(z.object({
     id: z.int().positive(),
+    offset: z.int().nonnegative().optional(),
     featuredDeparture: z.object({
       id: z.string(), startingDate: z.iso.date(), endingDate: z.iso.date(),
       priceEur: z.number().nonnegative(), seatsLeft: z.int().positive(),
@@ -19,10 +20,22 @@ export const recommendationsSchema = z.object({
 });
 export type Recommendations = z.infer<typeof recommendationsSchema>;
 
+// Older snapshots have no offsets and render after the text.
+export function* answerParts(answer: string, cards?: Recommendations) {
+  let start = 0;
+  for (const card of cards?.trips ?? []) {
+    const end = Math.max(start, card.offset ?? answer.length);
+    yield { text: answer.slice(start, end), card };
+    start = end;
+  }
+  yield { text: answer.slice(start), card: undefined };
+}
+
 export type FaqSource = { type: "source"; title: string; url: string };
 
 export const toolResultSchema = z.object({
   type: z.literal("tool_result"),
+  // Older saved conversations and benchmark runs include showTrips diagnostics.
   tool: z.enum(["searchFaqs", "searchTrips", "findActivityEvidence", "getTripDetails", "updateSearchFilters", "showTrips"]),
   count: z.int().nonnegative(),
   durationMs: z.number().nonnegative(),
