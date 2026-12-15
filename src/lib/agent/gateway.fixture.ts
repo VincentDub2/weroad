@@ -50,7 +50,7 @@ export function fixtureText(text: string, messages: ModelRequest["messages"]) {
   return text.replace(/\{\{(\d+):(\d+)\}\}/g, (_, index, id) => {
     const trip = sets[index].results.find((r: { id: number }) => r.id === Number(id));
     if (!trip?.ref) throw new Error("Missing fixture trip " + id);
-    return "[trip:" + trip.ref + "]";
+    return trip.ref;
   });
 }
 

@@ -59,7 +59,7 @@ export async function streamAgentTurn(
         const { id, title, body, destination } = article;
         const ref = "f" + id;
         articles.set(ref, article);
-        return { ref, title, body, destination };
+        return { ref: `[faq:${ref}]`, title, body, destination };
       }));
     },
     {

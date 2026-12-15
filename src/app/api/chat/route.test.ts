@@ -116,8 +116,9 @@ test("applies a February Bali refinement before streaming the sourced flights an
     const change = messages.find(({ role, content }) => role === "tool" && content.includes("2027-02-03"));
     assert.match(change?.content ?? "", /"priceEur":929/);
     const { ref } = JSON.parse(change!.content).results[0];
+    assert.match(ref, /^\[trip:r[0-9a-f]{8}-\d+\]$/);
     return [
-      { role: "assistant", content: "Bali has a February trip at €929.[faq:f999][trip:" + ref + "]" },
+      { role: "assistant", content: "Bali has a February trip at €929.[faq:f999]" + ref },
       { content: "Return international flights are not included.[faq:f1]" },
     ];
   });
@@ -171,7 +172,7 @@ test("saved context counts all matches and ignores hypothetical results, cards a
       tripCall("updateSearchFilters", { changes: { budgetEur: 1 }, removeActivities: ["kayaking"] }),
     ] }];
     const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
-    return [{ role: "assistant", content: "Bali is another option.[trip:" + ref + "]" }];
+    return [{ role: "assistant", content: "Bali is another option." + ref }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("What about Bali?", {
@@ -371,7 +372,7 @@ test("a broken stream preserves the update, cards and partial text without repla
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
     const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
-    return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "]" }];
+    return [{ role: "assistant", content: "Here is Bali." + ref }];
   });
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await gateway.fetch(input, init);
@@ -484,7 +485,7 @@ test("detailed tracing connects the reply and model calls to the selected search
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
     const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
-    return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "]" }];
+    return [{ role: "assistant", content: "Here is Bali." + ref }];
   });
   const readTrace = captureTrace(t, gateway.fetch);
   const events = await readEvents(await POST(searchRequest("February please traveler@example.org +15551234567",
@@ -738,7 +739,7 @@ test("a search and follow-up apply once each with tracing disabled, stalled or f
       case 1: {
         const set = messages.findLast(m => m.role === "tool" && m.content.includes('"results"'))!;
         const { ref } = JSON.parse(set.content).results[0];
-        return [{ role: "assistant", content: "Flights are not included.[faq:f1][trip:" + ref + "]" }];
+        return [{ role: "assistant", content: "Flights are not included.[faq:f1]" + ref }];
       }
       case 2: return [{ role: "assistant", tool_calls: [
         tripCall("searchTrips", { budgetEur: 800 }),
@@ -801,14 +802,15 @@ test("split inline references present only the selected departures in mention or
     output = result;
     const [a, b] = result.results;
     return [
-      { role: "assistant", content: "First[tri" },
-      { content: `p:${b.ref}]Next[trip:${a.ref}][trip:${a.ref}]End` },
+      { role: "assistant", content: "First" + b.ref.slice(0, 4) },
+      { content: `${b.ref.slice(4)}Next${a.ref}${a.ref}End` },
     ];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Two ideas", { partySize: 1, referenceDate: january.referenceDate })));
   assert.equal(gateway.calls(), 2);
   assert.ok(output && !("resultSetId" in output));
+  assert.match(output.results[0].ref, /^\[trip:r[0-9a-f]{8}-\d+\]$/);
   assert.deepEqual(events.filter(e => e.type === "text_delta").map(e => e.text), ["First", "Next", "End"]);
   const cards = events.filter(e => e.type === "trips_shown");
   assert.equal(cards.length, 2);
@@ -826,7 +828,7 @@ test("a reference selects the requested Bali result set even after searching ano
       if (call === 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", february)] }];
       const ref = sets[index].results[0].ref;
       const other = sets[1 - index].results[0].ref;
-      return [{ role: "assistant", content: "Here is Bali.[trip:" + ref + "][trip:" + other + "]" }];
+      return [{ role: "assistant", content: "Here is Bali." + ref + other }];
     });
     const mock = t.mock.method(globalThis, "fetch", gateway.fetch);
     const events = await readEvents(await POST(searchRequest("Explore both months.")));
@@ -845,7 +847,7 @@ test("a second search cannot contribute a different trip to the same reply", asy
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call <= 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
     const [first, second] = messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content).results);
-    return [{ role: "assistant", content: "[trip:" + first[0].ref + "][trip:" + second[1].ref + "]" }];
+    return [{ role: "assistant", content: first[0].ref + second[1].ref }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("Two searches", { partySize: 1, referenceDate: january.referenceDate })));
@@ -859,7 +861,8 @@ test("unknown, expired and incomplete references cannot present cards or cause a
   const gateway = simulatedGateway(({ messages }, call) => {
     if (call % 2) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
     const { ref } = JSON.parse(messages.at(-1)!.content).results[0];
-    const content = "Before[trip:" + previous + "]after[B trip:" + ref + "][Btrip:" + ref + "][" + ref + "][trip:unknown][trip:" + ref;
+    const key = ref.slice("[trip:".length, -1);
+    const content = `Before${previous}after[B trip:${key}][Btrip:${key}][${key}][trip:unknown]${ref.slice(0, -1)}`;
     previous = ref;
     return [{ role: "assistant", content }];
   });
@@ -881,7 +884,7 @@ test("a follow-up includes the earlier cards in display order even after a manua
     if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", {})] }];
     if (call === 2) {
       const [a, b] = JSON.parse(messages.at(-1)!.content).results;
-      return [{ role: "assistant", content: "Here are two.[trip:" + b.ref + "][trip:" + a.ref + "]" }];
+      return [{ role: "assistant", content: "Here are two." + b.ref + a.ref }];
     }
     restored = messages;
     return [{ role: "assistant", content: "The second one." }];
@@ -910,7 +913,7 @@ test("an earlier result set cannot offer too few seats after a party size update
       tripCall("updateSearchFilters", { changes: { partySize: 9 } }),
     ] }];
     const { ref } = JSON.parse(first!.content).results[0];
-    return [{ role: "assistant", content: "That departure only seats eight.[trip:" + ref + "]" }];
+    return [{ role: "assistant", content: "That departure only seats eight." + ref }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const events = await readEvents(await POST(searchRequest("There are nine of us now.")));
@@ -946,7 +949,7 @@ test("a priced list cannot bypass an explicit text-only request, rejected select
         return [{ role: "assistant", tool_calls: [tripCall("searchTrips", call === 1 ? {} : { budgetEur: 950 })] }];
       }
       const { ref } = JSON.parse(messages.find(m => m.role === "tool")!.content).results[0];
-      const marker = mode === "explicit" ? "[trip:" + ref + "]" : mode === "rejected" ? "[trip:stale]" : "";
+      const marker = mode === "explicit" ? ref : mode === "rejected" ? "[trip:stale]" : "";
       return [{ role: "assistant", content: "1. **Bali 360°: Seminyak, Ubud, Rice Terraces & a Balinese Cooking Class** from €"
         + (mode === "wrong price" ? "999" : "879") + (mode === "wrong title" ? "\n2. Imaginary island €700" : "") + marker }];
     });
