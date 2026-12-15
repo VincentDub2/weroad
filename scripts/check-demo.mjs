@@ -9,7 +9,7 @@ const load = createRequire(import.meta.url);
 const { chromium, devices } = load("playwright");
 const { expect } = load("playwright/test");
 const { scenarios } = load("../src/evals/scenarios.ts");
-const { fixtureArgs, simulatedGateway } = load("../src/lib/faq/gateway.fixture.ts");
+const { fixtureArgs, simulatedGateway } = load("../src/lib/agent/gateway.fixture.ts");
 const bali = scenarios.find(s => s.id === "bali-recovery").steps.slice(1);
 const mixed = scenarios.find(s => s.id === "mixed-month-policy").steps[1];
 const explore = scenarios.find(s => s.id === "refuse-compromise").steps[1];

@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { gatewayKey } from "@/lib/faq/gateway";
+import { gatewayKey } from "@/lib/agent/gateway";
 import { revision, save, type Recording } from "./pilot";
 import { conversationReport, summaryReport } from "./report";
 

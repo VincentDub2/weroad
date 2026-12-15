@@ -3,8 +3,8 @@
 import { format, parseISO } from "date-fns";
 import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Info, UsersRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Recommendations } from "@/lib/faq/chat-events";
-import { FaqChat } from "@/components/faq-chat";
+import type { Recommendations } from "@/lib/agent/chat-events";
+import { TripAssistant } from "@/components/trip-assistant";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -253,7 +253,7 @@ export function CatalogBrowser({ trips, initialDate }: { trips: BrowseTrip[]; in
           </div>
         </section>
       )}
-      <FaqChat
+      <TripAssistant
         chat={chat}
         renderRecommendations={renderRecommendations}
         inspector={<DeveloperPanel session={session} results={results} exclusions={exclusions} />}

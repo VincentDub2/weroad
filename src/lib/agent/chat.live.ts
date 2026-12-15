@@ -10,7 +10,7 @@ async function verifyGateway() {
 
   const response = await POST(new Request("http://localhost/api/chat", {
     method: "POST",
-    body: JSON.stringify({ question: "Are flights included?" }),
+    body: JSON.stringify({ question: "Are flights included?", currentSearch: { partySize: 1, referenceDate: "2026-10-16" } }),
   }));
   if (!response.ok) throw new Error(`Chat endpoint returned HTTP ${response.status}.`);
 

@@ -1,6 +1,6 @@
 import type { CurrentSearch } from "@/app/catalog/current-search";
 import type { ActivityChecks, ActivityReviews } from "@/app/catalog/activity-checks";
-import type { ChatEvent } from "@/lib/faq/chat-events";
+import type { ChatEvent } from "@/lib/agent/chat-events";
 
 export const initial: CurrentSearch = { referenceDate: "2026-10-16", partySize: 1 };
 const january = { from: "2027-01-01", to: "2027-01-31" };

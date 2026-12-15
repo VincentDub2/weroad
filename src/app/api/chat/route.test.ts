@@ -4,15 +4,16 @@ import { HumanMessage } from "@langchain/core/messages";
 import { LangfuseSpanProcessor } from "@langfuse/otel";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-node";
 import type { CurrentSearch } from "@/app/catalog/current-search";
-import type { ChatEvent } from "@/lib/faq/chat-events";
-import { faqCall, simulatedGateway } from "@/lib/faq/gateway.fixture";
-import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
+import type { ChatEvent } from "@/lib/agent/chat-events";
+import { faqCall, simulatedGateway } from "@/lib/agent/gateway.fixture";
+import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
 import { GET, POST } from "./route";
 
 function request() {
+  const currentSearch = { partySize: 1, referenceDate: "2026-10-16" };
   return new Request("http://localhost/api/chat", {
     method: "POST",
-    body: JSON.stringify({ question: "Are flights included?" }),
+    body: JSON.stringify({ question: "Are flights included?", currentSearch }),
   });
 }
 
@@ -28,6 +29,16 @@ test("reports how to enable chat when the server has no gateway key", async (t) 
   const response = await POST(request());
   assert.equal(response.status, 503);
   assert.match((await response.json()).message, /AI_GATEWAY_API_KEY.*\.env\.local/);
+});
+
+test("rejects a chat turn without the application search context", async t => {
+  configureGateway(t, "fixture");
+  const response = await POST(new Request("http://localhost/api/chat", {
+    method: "POST",
+    body: JSON.stringify({ question: "Are flights included?" }),
+  }));
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { message: "Invalid chat context." });
 });
 
 async function readEvents(response: Response): Promise<ChatEvent[]> {

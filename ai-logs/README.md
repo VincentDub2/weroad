@@ -23,4 +23,4 @@ The [implementation workflow](../.agents/skills/implement/SKILL.md) starts from 
 | Compare trips without losing the conversation | `fd7282f` | [Comparison checks](../.scratch/trip-search/issues/08-trip-comparison.md) |
 | Measure retrieval before tuning | `624e08a` | [Evaluation baseline](../docs/local-evaluations.md) and [demo replay](../docs/demo-checks.md) |
 
-The [assistant prompts](../src/lib/faq/prompt.ts) and [tool definitions](../src/lib/faq/trip-tools.ts) describe the application agent. The [gateway settings](../src/lib/faq/gateway.ts) read credentials from the environment.
+The [assistant prompt](../src/lib/agent/prompt.ts) and [tool definitions](../src/lib/agent/trip-tools.ts) describe the application agent. The [gateway settings](../src/lib/agent/gateway.ts) read credentials from the environment.

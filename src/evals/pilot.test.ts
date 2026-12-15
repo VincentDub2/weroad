@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LangfuseSpanProcessor } from "@langfuse/otel";
-import { simulatedGateway } from "@/lib/faq/gateway.fixture";
+import { simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { trips } from "@/app/catalog/sample-catalog";
 import { pilot, initial } from "./scenarios";
 import { recordConversation } from "./pilot";

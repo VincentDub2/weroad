@@ -5,8 +5,8 @@ import {
 } from "@/app/catalog/activity-checks";
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
-import type { ChatEvent } from "@/lib/faq/chat-events";
-import { simulatedGateway } from "@/lib/faq/gateway.fixture";
+import type { ChatEvent } from "@/lib/agent/chat-events";
+import { simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { POST } from "./route";
 
 const initial = { partySize: 1, referenceDate: "2026-10-16" };

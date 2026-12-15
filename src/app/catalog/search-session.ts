@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { recommendationsSchema, toolResultSchema, type ChatEvent } from "@/lib/faq/chat-events";
-import { currentSearchSchema } from "@/lib/faq/search-context";
+import { recommendationsSchema, toolResultSchema, type ChatEvent } from "@/lib/agent/chat-events";
+import { currentSearchSchema } from "@/lib/agent/search-context";
 import { activityChecksSchema, keepActivityChecks } from "./activity-checks";
 import type { Exclusions } from "./browse";
 import type { CurrentSearch, TripResult } from "./current-search";

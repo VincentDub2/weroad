@@ -1,4 +1,4 @@
-import { database } from "../src/lib/faq/checkpoints";
+import { database } from "../src/lib/agent/checkpoints";
 
 async function setup() {
   const url = process.env.DATABASE_URL_UNPOOLED?.trim() || process.env.DATABASE_URL?.trim();

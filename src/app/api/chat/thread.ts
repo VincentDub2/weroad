@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { checkpoints } from "@/lib/faq/checkpoints";
+import { checkpoints } from "@/lib/agent/checkpoints";
 
 export const storageUnavailable = "Chat memory is unavailable. Check the database configuration and run npm run chat:setup for PostgreSQL.";
 

@@ -7,7 +7,7 @@ import { cookingClassCases } from "@/app/catalog/cooking-class-cases";
 import { trips } from "@/app/catalog/sample-catalog";
 import { normalize } from "@/lib/bm25";
 import sample from "../../samples/faqs.json";
-import type { Recommendations } from "@/lib/faq/chat-events";
+import type { Recommendations } from "@/lib/agent/chat-events";
 import type { Step } from "./scenarios";
 
 type Passage = { source: string; text: string };

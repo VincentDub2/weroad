@@ -1,14 +1,14 @@
 import { MemorySaver } from "@langchain/langgraph";
-import { createHash } from "node:crypto";
+import { revision } from "./pilot";
 import { searchWithActivityChecks } from "@/app/catalog/activity-checks";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
 import { applySearchUpdate, editSearch, freshSession } from "@/app/catalog/search-session";
-import { findActivityCandidates } from "@/lib/faq/activity-evidence";
-import { defaultLimits } from "@/lib/faq/agent";
-import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
-import { faqSystemPrompt, tripSystemPrompt } from "@/lib/faq/prompt";
+import { findActivityCandidates } from "@/lib/agent/activity-evidence";
+import { defaultLimits } from "@/lib/agent/agent";
+import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
+import { systemPrompt } from "@/lib/agent/prompt";
 import { grade, key, offerLabel, recall, sameSearch, violations, type Issue } from "./grade";
 import { initial, probes, scenarios } from "./scenarios";
 import { play, type TrialOptions, type Usage } from "./turn";
@@ -157,7 +157,7 @@ export async function runSuite(live?: string) {
   return {
     mode: live ? "live" : "offline", referenceDate: initial.referenceDate,
     model: config?.model.model ?? (live ? process.env.AI_GATEWAY_MODEL || "default" : "scripted"),
-    promptRevision: createHash("sha256").update(faqSystemPrompt + "\n" + tripSystemPrompt).digest("hex").slice(0, 12),
+    promptRevision: revision(systemPrompt),
     limits: config?.limits ?? defaultLimits, summary: summarize(trials),
     unrun: {
       live: liveScenarios.filter(s => !apiKey || !selected.includes(s)).map(s => s.id),

@@ -7,12 +7,12 @@ import {
   createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware, ToolCallLimitExceededError,
 } from "langchain";
 import { z } from "zod";
-import { faqAnswer } from "./answer";
+import { streamAnswer } from "./answer";
 import { timeTool, type EmitChatEvent } from "./chat-events";
-import { faqSystemPrompt, tripSystemPrompt } from "./prompt";
+import { systemPrompt } from "./prompt";
 import { chatSummarization, defaultSummaryTokens } from "./summarization";
 import { tripTools } from "./trip-tools";
-import { mentionedDestinations, searchFaqs, type Faq } from "./search";
+import { mentionedDestinations, searchFaqs, type Faq } from "../faq/search";
 
 export const defaultLimits = { modelCalls: 10, toolCalls: 20, elapsedMs: 60_000 };
 
@@ -21,7 +21,7 @@ export type ChatThread = { id: string; saver: BaseCheckpointSaver };
 type TurnOptions = {
   model: BaseChatModel;
   callbacks?: BaseChatModel["callbacks"];
-  currentSearch?: CurrentSearch;
+  currentSearch: CurrentSearch;
   activityChecks?: ActivityChecks;
   thread?: ChatThread;
   summaryTokens?: number;
@@ -29,7 +29,7 @@ type TurnOptions = {
   signal?: AbortSignal;
 };
 
-export async function streamFaqTurn(
+export async function streamAgentTurn(
   question: string,
   {
     model, callbacks, currentSearch, activityChecks = [], thread,
@@ -41,13 +41,13 @@ export async function streamFaqTurn(
   const turnSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
   const destinations = mentionedDestinations(question);
-  if (!destinations.length && currentSearch?.query) {
+  if (!destinations.length && currentSearch.query) {
     destinations.push(...mentionedDestinations(currentSearch.query));
   }
   let faqRequested = false;
   let tripRequested = false;
   let hasTripHistory = false;
-  const catalog = currentSearch && tripTools(currentSearch, emit, turnSignal, activityChecks);
+  const catalog = tripTools(currentSearch, emit, turnSignal, activityChecks);
   const articles = new Map<number, Faq>();
   const faqTool = tool(
     (input) => {
@@ -67,21 +67,20 @@ export async function streamFaqTurn(
     },
   );
 
-  const scope = catalog ? () => ({ faqRequested, tripRequested, hasTripHistory }) : undefined;
+  const scope = () => ({ faqRequested, tripRequested, hasTripHistory });
   const agent = createAgent({
     checkpointer: thread?.saver,
     // Cancel models and tools, but let the graph drain its last checkpoint before releasing the thread.
     signal: turnSignal,
     model,
-    tools: [faqTool, ...(catalog?.tools ?? [])],
-    systemPrompt: catalog
-      ? [faqSystemPrompt, tripSystemPrompt,
-        "Current search from the application (JSON data):",
-        JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
-        "Activity verification from this session (JSON data):",
-        JSON.stringify(activityChecks),
-      ].join("\n")
-      : faqSystemPrompt,
+    tools: [faqTool, ...catalog.tools],
+    systemPrompt: [
+      systemPrompt,
+      "Current search from the application (JSON data):",
+      JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
+      "Activity verification from this session (JSON data):",
+      JSON.stringify(activityChecks),
+    ].join("\n"),
     middleware: [
       modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: "error" }),
       toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: "error" }),
@@ -100,10 +99,10 @@ export async function streamFaqTurn(
           if (!thread || !AIMessage.isInstance(last) || last.tool_calls?.length) return;
           // Replace the same message by ID so future turns see the public answer, including FAQ fallbacks.
           let text = "";
-          const display = faqAnswer(question, articles, event => {
+          const display = streamAnswer(question, articles, event => {
             if (event.type === "text_delta") text += event.text;
           }, scope);
-          if (articles.size || catalog) display.write(last.text);
+          display.write(last.text);
           display.finish();
           if (text !== last.text) return { messages: [new AIMessage({ id: last.id, content: text })] };
         },
@@ -132,7 +131,7 @@ export async function streamFaqTurn(
     ],
   });
 
-  const answer = faqAnswer(question, articles, emit, scope);
+  const answer = streamAnswer(question, articles, emit, scope);
   try {
     const stream = await agent.stream(
       { messages: [{ role: "user", content: question }] },
@@ -147,7 +146,7 @@ export async function streamFaqTurn(
     );
     for await (const [chunk] of stream) {
       if (turnSignal.aborted) continue;
-      if (AIMessageChunk.isInstance(chunk) && chunk.text && (articles.size || catalog)) {
+      if (AIMessageChunk.isInstance(chunk) && chunk.text) {
         answer.write(chunk.text);
       }
     }

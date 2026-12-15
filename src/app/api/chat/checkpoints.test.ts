@@ -3,8 +3,8 @@ import { after, before, test, type TestContext } from "node:test";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { MemorySaver } from "@langchain/langgraph";
-import { checkpointConfig, checkpoints, database, initializeCheckpoints, sharedCheckpoints } from "@/lib/faq/checkpoints";
-import { faqCall, simulatedGateway } from "@/lib/faq/gateway.fixture";
+import { checkpointConfig, checkpoints, database, initializeCheckpoints, sharedCheckpoints } from "@/lib/agent/checkpoints";
+import { faqCall, simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { DELETE, GET, POST } from "./route";
 import { openThread } from "./thread";
 
@@ -118,12 +118,12 @@ test("isolates owners with the same UUID, restores one copy and deletes only the
 });
 
 test("only same-origin requests with a valid conversation ID may change memory", async () => {
-  const body = JSON.stringify({ sessionId: crypto.randomUUID(), question: "hi" });
+  const body = JSON.stringify({ sessionId: crypto.randomUUID(), question: "hi", currentSearch });
   for (const method of ["DELETE", "POST"]) {
     const mutate = method === "POST" ? POST : DELETE;
     const foreign = new Request(url, { method, headers: { origin: "https://foreign.test" }, body });
     assert.equal((await mutate(foreign)).status, 403);
-    assert.equal((await mutate(new Request(url, { method, body: JSON.stringify({ question: "hi", sessionId: "raw" }) }))).status, 400);
+    assert.equal((await mutate(new Request(url, { method, body: JSON.stringify({ question: "hi", currentSearch, sessionId: "raw" }) }))).status, 400);
   }
   assert.equal((await DELETE(new Request(url, { method: "DELETE", body }))).status, 403);
 });

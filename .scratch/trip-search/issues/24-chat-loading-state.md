@@ -21,7 +21,7 @@ In the [browser check](../../../scripts/check-demo.mjs), hold the response to `G
 
 ## Comments
 
-On 15 December 2026, a local Playwright check with a delayed availability response reproduced an upward shift of 282.5 px at 1280 × 844 and 254.5 px at 390 × 844. The relevant component is [FaqChat](../../../src/components/faq-chat.tsx).
+On 15 December 2026, a local Playwright check with a delayed availability response reproduced an upward shift of 282.5 px at 1280 × 844 and 254.5 px at 390 × 844. The relevant component is [TripAssistant](../../../src/components/trip-assistant.tsx).
 
 ### Verification on 15 December 2026
 

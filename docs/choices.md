@@ -10,7 +10,9 @@ A trip can have a cheap departure and a different departure inside the travel wi
 
 ## Give the agent a limited role
 
-Next.js and TypeScript let the page and server reuse the same search rules. Manual edits run locally. A single LangChain agent chooses among [trip search, details, filter updates and card selection](../src/lib/faq/trip-tools.ts) and [FAQ lookup](../src/lib/faq/agent.ts). That lets it handle “Change to February. Are flights included?” in one turn.
+Next.js and TypeScript let the page and server reuse the same search rules. Manual edits run locally. A single LangChain agent chooses among [trip search, details, filter updates and card selection](../src/lib/agent/trip-tools.ts) and [FAQ lookup](../src/lib/agent/agent.ts). That lets it handle “Change to February. Are flights included?” in one turn.
+
+Every chat POST requires the application's current search, including party size and reference date, even for a policy question. The [agent](../src/lib/agent/agent.ts) uses one [system prompt](../src/lib/agent/prompt.ts) and appends the current search, resolved dates and activity checks for each turn. The [FAQ index](../src/lib/faq/search.ts) supplies the articles for citations.
 
 Search and chat share one current search. Only a validated update changes filters from chat. The [streaming decision](adr/0001-stream-search-updates.md) applies filters and results together, even if the remaining reply fails. [Session storage](../src/app/catalog/search-session-storage.ts) preserves visible turns, filters and evidence across same-tab refreshes. The [server-side thread](../README.md#conversation-memory-and-new-chat) provides model history across requests. The current filters take precedence over earlier messages, so a manually cleared budget stays cleared.
 

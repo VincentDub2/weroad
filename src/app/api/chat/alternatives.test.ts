@@ -3,8 +3,8 @@ import { test, type TestContext } from "node:test";
 import { searchWithAlternatives, type Alternative } from "@/app/catalog/alternatives";
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { referenceDate, trips } from "@/app/catalog/sample-catalog";
-import type { ChatEvent } from "@/lib/faq/chat-events";
-import { simulatedGateway } from "@/lib/faq/gateway.fixture";
+import type { ChatEvent } from "@/lib/agent/chat-events";
+import { simulatedGateway } from "@/lib/agent/gateway.fixture";
 import { POST } from "./route";
 
 const search = createTripSearch(trips);

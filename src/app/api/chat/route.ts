@@ -1,12 +1,12 @@
 import { after } from "next/server";
 import { activityChecksSchema, keepActivityChecks } from "@/app/catalog/activity-checks";
-import { validateActivityEvidence } from "@/lib/faq/activity-evidence";
-import { streamFaqTurn } from "@/lib/faq/agent";
-import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/faq/chat-events";
-import { gatewayKey, gatewayOptions } from "@/lib/faq/gateway";
-import { langfuseConfig, startTrace } from "@/lib/faq/langfuse";
-import { currentSearchSchema } from "@/lib/faq/search-context";
-import { checkpoints } from "@/lib/faq/checkpoints";
+import { validateActivityEvidence } from "@/lib/agent/activity-evidence";
+import { streamAgentTurn } from "@/lib/agent/agent";
+import { maxQuestionLength, missingKeyMessage, type ChatEvent } from "@/lib/agent/chat-events";
+import { gatewayKey, gatewayOptions } from "@/lib/agent/gateway";
+import { langfuseConfig, startTrace } from "@/lib/agent/langfuse";
+import { currentSearchSchema } from "@/lib/agent/search-context";
+import { checkpoints } from "@/lib/agent/checkpoints";
 import { openThread, owner, sameOrigin, storageUnavailable } from "./thread";
 
 export async function GET(request: Request) {
@@ -49,13 +49,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const currentSearch = currentSearchSchema.optional().safeParse(body?.currentSearch);
+  const currentSearch = currentSearchSchema.safeParse(body?.currentSearch);
   const activityChecks = activityChecksSchema.default([]).safeParse(body?.activityChecks);
   if (!currentSearch.success || !activityChecks.success || !validateActivityEvidence(activityChecks.data)) {
     return Response.json({ message: "Invalid chat context." }, { status: 400 });
   }
 
-  const checks = keepActivityChecks(currentSearch.data?.requiredActivities, activityChecks.data);
+  const checks = keepActivityChecks(currentSearch.data.requiredActivities, activityChecks.data);
   const client = new AbortController();
   const signal = AbortSignal.any([request.signal, client.signal]);
   const encoder = new TextEncoder();
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
         if (!signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       }
       if (trace?.url) emit({ type: "trace", url: trace.url });
-      const run = () => streamFaqTurn(question, {
+      const run = () => streamAgentTurn(question, {
         ...gateway, callbacks: trace?.callbacks, currentSearch: currentSearch.data,
         thread, activityChecks: checks, signal,
       }, emit);
