@@ -71,7 +71,10 @@ test("a hypothetical Bali compromise and rejection preserve the €800 cap until
   gateway(t, ({ messages }) => {
     const results = toolResults(messages);
     const question = messages.findLast(({ role }) => role === "user")?.content;
-    assert.ok(messages[0].content.includes('"budgetEur":800'));
+    const updated = question === "Yes, raise the cap to that price." && results.length > 0;
+    const context = JSON.parse(messages[0].content.split("\n").at(-1)!);
+    assert.equal(context.budgetEur, updated ? 929 : 800);
+    assert.equal(context.exactMatchCount, updated ? 1 : 0);
     if (question === "No, keep my cap.") {
       return [{ role: "assistant", content: "[TRIP] I’ll keep your €800 cap." }];
     }

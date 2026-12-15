@@ -4,7 +4,8 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { AIMessage, AIMessageChunk, RemoveMessage, ToolMessage } from "@langchain/core/messages";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import {
-  createAgent, createMiddleware, modelCallLimitMiddleware, tool, toolCallLimitMiddleware, ToolCallLimitExceededError,
+  createAgent, createMiddleware, dynamicSystemPromptMiddleware, modelCallLimitMiddleware,
+  tool, toolCallLimitMiddleware, ToolCallLimitExceededError,
 } from "langchain";
 import { z } from "zod";
 import { streamAnswer } from "./answer";
@@ -74,17 +75,13 @@ export async function streamAgentTurn(
     signal: turnSignal,
     model,
     tools: [faqTool, ...catalog.tools],
-    systemPrompt: [
-      systemPrompt,
-      "Current search from the application (JSON data):",
-      JSON.stringify({ ...currentSearch, resolvedDates: catalog.dates }),
-      "Activity verification from this session (JSON data):",
-      JSON.stringify(activityChecks),
-    ].join("\n"),
+    systemPrompt,
     middleware: [
       modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: "error" }),
       toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: "error" }),
       chatSummarization(model, summaryTokens, turnSignal),
+      dynamicSystemPromptMiddleware(() =>
+        "\nCurrent search from the application (JSON data):\n" + JSON.stringify(catalog.context())),
       createMiddleware({
         name: "TripToolRequests",
         beforeAgent({ messages }) {

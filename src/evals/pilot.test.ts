@@ -114,7 +114,7 @@ test("the 12-case benchmark applies manual edits without sending goals to the ag
   });
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /"budgetEur":1000/);
-  assert.doesNotMatch(prompts[1], /"budgetEur"/);
+  assert.match(prompts[1], /"budgetEur":null/);
   assert.ok(!prompts.join("").includes(scenario.goal));
   assert.deepEqual(raw.turns[1].manualEdit, { change: { budgetEur: null }, featured: ["15-9"] });
   assert.equal(raw.turns[1].before.query, "Bali");

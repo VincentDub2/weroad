@@ -1,7 +1,7 @@
 import { tool } from "langchain";
 import { z } from "zod";
 import { searchWithAlternatives } from "@/app/catalog/alternatives";
-import { browseTrips, resolveDates, type Exclusions } from "@/app/catalog/browse";
+import { browseTrips, type Exclusions } from "@/app/catalog/browse";
 import { createTripSearch, type CurrentSearch, type TripResult } from "@/app/catalog/current-search";
 import { trips } from "@/app/catalog/sample-catalog";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/app/catalog/activity-checks";
 import { activityAdditionSchema, activityEvidenceForTurn, mergeActivityChecks } from "./activity-evidence";
 import { timeTool, type EmitChatEvent, type Recommendations, type ToolResult } from "./chat-events";
-import { applySearchChanges, searchChangesSchema } from "./search-context";
+import { applySearchChanges, modelSearchContext, searchChangesSchema } from "./search-context";
 
 const searchCatalog = createTripSearch(trips);
 
@@ -47,6 +47,7 @@ export function tripTools(
   const resultSets = new Map<string, Recommendations>();
   let presented = false;
   const search = (filters: CurrentSearch, exclusions?: Exclusions) => searchWithActivityChecks(searchCatalog, filters, checks, exclusions);
+  let context = modelSearchContext(current, checks, search(current).length);
 
   function runSearch(filters: CurrentSearch, reviewed = false) {
     const exclusions: Exclusions = {};
@@ -134,6 +135,7 @@ export function tripTools(
       const { results, inspection, output } = runSearch(filters, resolved.incoming.some(a => a.reviews.length > 0));
       signal.throwIfAborted();
       current = filters;
+      context = modelSearchContext(current, checks, results.length);
       emit({ type: "search_updated", filters, results, exclusions: inspection.exclusions, ...(checks.length ? { activityChecks: checks } : {}) });
       return report(output.count, output, inspection);
     },
@@ -178,5 +180,5 @@ export function tripTools(
     },
   );
 
-  return { tools: [explore, evidence, details, update, show], dates: resolveDates(initialSearch) };
+  return { tools: [explore, evidence, details, update, show], context: () => context };
 }

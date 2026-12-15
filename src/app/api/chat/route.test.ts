@@ -159,6 +159,60 @@ test("hypothetical exploration and trip details leave the current search unchang
   assert.equal(events.at(-1)?.type, "done");
 });
 
+test("saved context counts all matches and ignores hypothetical results, cards and rejected edits", async t => {
+  configureGateway(t, "fixture");
+  const prompts: string[] = [];
+  const gateway = simulatedGateway(({ messages }, call) => {
+    prompts.push(messages[0].content);
+    if (call === 1) return [{ role: "assistant", tool_calls: [tripCall("searchTrips", { query: "Bali" })] }];
+    if (call === 2) {
+      const { resultSetId } = JSON.parse(messages.at(-1)!.content);
+      return [{ role: "assistant", tool_calls: [tripCall("showTrips", { resultSetId, tripIds: [15] })] }];
+    }
+    if (call === 3) return [{ role: "assistant", tool_calls: [
+      tripCall("updateSearchFilters", { changes: { budgetEur: 1 }, removeActivities: ["kayaking"] }),
+    ] }];
+    return [{ role: "assistant", content: "Bali is another option." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const events = await readEvents(await POST(searchRequest("What about Bali?", {
+    referenceDate: january.referenceDate, partySize: 1, query: "hiking",
+  })));
+  assert.ok(events.some(e => e.type === "trips_shown"));
+  assert.ok(events.some(e => e.type === "tool_result" && e.rejected));
+  assert.equal(prompts.length, 4);
+  assert.equal(new Set(prompts).size, 1);
+  const context = JSON.parse(prompts[0].split("\n").at(-1)!);
+  assert.equal(context.exactMatchCount, 5);
+  assert.equal(context.query, "hiking");
+  assert.equal(context.from, null);
+  assert.equal(context.to, null);
+});
+
+test("the model sees the effective month and party budget while the stored preset stays relative", async t => {
+  configureGateway(t, "fixture");
+  const prompts: string[] = [];
+  const gateway = simulatedGateway(({ messages }, call) => {
+    prompts.push(messages[0].content);
+    if (call === 1) return [{ role: "assistant", tool_calls: [
+      tripCall("updateSearchFilters", { changes: { relativeDates: "next-month" } }),
+    ] }];
+    return [{ role: "assistant", content: "I switched to November." }];
+  });
+  t.mock.method(globalThis, "fetch", gateway.fetch);
+  const filters = {
+    referenceDate: january.referenceDate, query: "Thailand", partySize: 2, dateMode: "departure",
+    budgetScope: "party", budgetEur: 3500,
+  } as const;
+  const events = await readEvents(await POST(searchRequest("Next month", filters)));
+  assert.deepEqual(events.find(e => e.type === "search_updated")?.filters, { ...filters, relativeDates: "next-month" });
+  assert.deepEqual(JSON.parse(prompts[1].split("\n").at(-1)!), {
+    ...filters, relativeDates: "next-month", from: "2026-11-01", to: "2026-11-30",
+    requiredActivities: [], mood: null, feature: "cheapest", exactMatchCount: 1,
+    activityChecksIncomplete: false, activityChecks: [],
+  });
+});
+
 test("FAQ-only turns leave the existing search unchanged", async (t) => {
   configureGateway(t, "fixture");
   const gateway = simulatedGateway((_request, call) => call === 1
@@ -207,11 +261,11 @@ test("explicitly clears the budget while retaining omitted dates and party size"
 
 test("prior turns are context while a manual budget removal stays in force", async (t) => {
   configureGateway(t, "fixture");
+  const prompts: string[] = [];
   const gateway = simulatedGateway(({ messages }, call) => {
+    prompts.push(messages[0].content);
     if (call === 1) return [{ role: "assistant", content: "[TRIP] I set the budget." }];
     if (call === 2) {
-      assert.match(messages[0].content, /"query":"Bali"/);
-      assert.doesNotMatch(messages[0].content, /"budgetEur"/);
       assert.ok(messages.some(({ role, content }) => role === "user" && content.includes("€1,000")));
       return [{ role: "assistant", tool_calls: [tripCall("updateSearchFilters", { changes: february })] }];
     }
@@ -224,6 +278,17 @@ test("prior turns are context while a manual budget removal stays in force", asy
   await readEvents(await POST(searchRequest("Keep it under €1,000", january, id)));
   const events = await readEvents(await POST(searchRequest("Change to February", withoutBudget, id, true)));
   assert.deepEqual(events.find((event) => event.type === "search_updated")?.filters, { ...withoutBudget, ...february });
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[0], /"budgetEur":1000/);
+  assert.match(prompts[1], /"budgetEur":null/);
+  const cleared = JSON.parse(prompts[1].split("\n").at(-1)!);
+  assert.deepEqual(cleared, {
+    ...withoutBudget, budgetEur: null, budgetScope: "person", dateMode: "window", relativeDates: null,
+    requiredActivities: [], mood: null, feature: "cheapest", exactMatchCount: 1,
+    activityChecksIncomplete: false, activityChecks: [],
+  });
+  assert.deepEqual(JSON.parse(prompts[2].split("\n").at(-1)!), { ...cleared, ...february });
+  assert.doesNotMatch(prompts[2], /2027-01-01/);
 });
 
 test("a successful trip update keeps its reply when the accompanying FAQ has no source", async (t) => {
