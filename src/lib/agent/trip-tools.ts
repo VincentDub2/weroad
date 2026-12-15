@@ -57,7 +57,7 @@ export function tripTools(
       const ref = prefix + "-" + (references.size + 1);
       const { id, featuredDeparture, activityEvidence } = result;
       references.set(ref, { filters, card: { id, featuredDeparture, activityEvidence } });
-      return { ref, ...result };
+      return { ref: `[trip:${ref}]`, ...result };
     });
     return {
       results,
@@ -95,7 +95,7 @@ export function tripTools(
     },
     {
       name: "searchTrips",
-      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Use [trip:REF] in the reply to display an exact result by its ref. Never changes the saved search.",
+      description: "Explore available trips using the current search plus optional hypothetical changes. Pass {} for the current search. Use query for tentative interests. Null clears an optional filter temporarily. Never changes the saved search.",
       schema: searchChangesSchema,
     },
   );
@@ -141,7 +141,7 @@ export function tripTools(
     },
     {
       name: "updateSearchFilters",
-      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements. Use [trip:REF] in the reply to display an exact result by its ref.",
+      description: "Apply requested refinements only. In changes, omit unchanged filters and use null to clear a filter. Set both dates when replacing a month. For mandatory activities, addActivities adds or extends requirements. In evidenceIds, copy supporting refs from findActivityEvidence this turn. Use unsupportedTripIds for reviewed negatives and omit unchecked trips. Set retrievalComplete after checking variants. removeActivities drops only the named requirements.",
       schema: z.strictObject({
         changes: searchChangesSchema.omit({ requiredActivities: true }).optional(),
         addActivities: z.array(activityAdditionSchema).max(10).optional(),

@@ -42,7 +42,7 @@ test("the report interleaves each card once in the same order as the live answer
       index: 0, id: "search", type: "function", function: { name: "searchTrips", arguments: "{}" },
     }] }];
     const [a, b] = JSON.parse(messages.at(-1)!.content).results;
-    return [{ role: "assistant", content: "First choice[trip:" + b.ref + "]Next idea[trip:" + a.ref + "]Any questions?" }];
+    return [{ role: "assistant", content: "First choice" + b.ref + "Next idea" + a.ref + "Any questions?" }];
   });
   t.mock.method(globalThis, "fetch", gateway.fetch);
   const raw = await recordConversation({ ...pilot[2], filters: initial, questions: ["Two ideas"] }, "fixture", {

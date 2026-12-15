@@ -8,7 +8,7 @@ The application owns the current search. The agent explores with `searchTrips`. 
 
 [Ticket 31](../../.scratch/trip-search/issues/31-inline-trip-references.md) gives each of the top three exact results a reference valid for this turn. Both search tools use the same server-side map. Each entry binds a trip, featured departure and evidence to the filters used for that search. Alternatives and activity candidates have no display reference.
 
-The assistant inserts `[trip:REF]` in its answer. The server accepts up to three distinct selections from one search and rechecks seats for the current party. Each `trips_shown` event contains the cards accepted so far and their positions in the visible text. The browser saves the latest snapshot with the reply, restores it after refresh and checks availability against the catalog when displaying historical options. The saved search tool message records the trip and departure IDs in display order for follow-ups. This history leaves the active filters unchanged.
+The assistant copies the complete `ref` from the selected result into its answer. The server accepts up to three distinct selections from one search and rechecks seats for the current party. Each `trips_shown` event contains the cards accepted so far and their positions in the visible text. The browser saves the latest snapshot with the reply, restores it after refresh and checks availability against the catalog when displaying historical options. The saved search tool message records the trip and departure IDs in display order for follow-ups. This history leaves the active filters unchanged.
 
 ## Require explicit card selection
 

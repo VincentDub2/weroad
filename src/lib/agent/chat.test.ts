@@ -30,12 +30,12 @@ test("streams the answer in deltas and includes the source from the real FAQ too
     const toolResult = messages.find(({ role }) => role === "tool");
     assert.match(toolResult?.content ?? "", /return international flights are not included/i);
     const [article] = JSON.parse(toolResult!.content);
-    assert.equal(article.ref, "f1");
+    assert.equal(article.ref, "[faq:f1]");
     assert.ok(!("url" in article));
     return [
       { role: "assistant", content: "Return international flights " },
-      { content: "are not included.[fa" },
-      { content: "q:" + article.ref + "]" },
+      { content: "are not included." + article.ref.slice(0, 3) },
+      { content: article.ref.slice(3) },
     ];
   });
   const events = await run("Are flights included?", fixture);
