@@ -24,6 +24,6 @@ The four tools share the catalog and turn-scoped references. Both searches accep
 
 Lint, type checking, 145 tests, 40 offline trials (79 steps), the state and spelling experiments, the production build and 18 Chromium checks passed. The implementation was frozen before live execution.
 
-The local review at `eval-results/final-35-benchmark/review.md` links the reports, raw JSON and traces. Qwen and Luna completed 13 trip conversations (3 pass, 2 partial, 8 fail) and 7 FAQ conversations (4 pass, 1 partial, 2 fail). A separate forced-summary run passed with Costa Rica, hypothetical Bali, then Costa Rica after a manual January edit. All 19 displayed cards were eligible.
+The [final comparison](../../../docs/local-evaluations.md#final-model-comparison) includes both models. Luna judged Qwen4 35B on 13 trip conversations (3 pass, 2 partial, 8 fail) and 7 FAQ conversations (4 pass, 1 partial, 2 fail). A separate forced-summary run passed with Costa Rica, hypothetical Bali, then Costa Rica after a manual January edit. All 19 displayed cards were eligible.
 
 The checks above record implementation and verification work. Live behavior remains imperfect. The agent invented hiking departures without searching, misclassified cooking experiences and missed Thailand at €399 over budget. It also cleared Bali without authorization, quoted a manually cleared cap and missed requested cards despite choosing the right cheapest trip. The architecture remains frozen. No prompt or tool fixes were applied after the evaluation.

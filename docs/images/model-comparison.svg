@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="302" viewBox="0 0 760 302" role="img" aria-labelledby="title description">
+  <title id="title">Qwen4 benchmark on 15 December 2026</title>
+  <desc id="description">Max passed 8 of 13 conversations and 35B passed 3. Across 25 turns Max cost $0.4325 versus $0.0142. Median times were 8.58 and 5.88 seconds. The 90th percentiles were 28.02 and 10.61 seconds.</desc>
+  <style>
+    text { font: 16px system-ui, sans-serif; fill: #19273b; font-variant-numeric: tabular-nums }
+    .heading { font-weight: 700 }
+    .light { fill: white; font-weight: 600 }
+    .pass { fill: #08695e }
+    .partial { fill: #ffda92 }
+    .fail { fill: #ac243e }
+    .measure { fill: #36567e }
+    .scale { fill: #e6ecf3 }
+  </style>
+  <rect width="760" height="302" fill="#fff"/>
+  <text class="heading" x="20" y="29">Conversation verdicts</text>
+  <text x="725" y="29" text-anchor="end">13 cases per model</text>
+  <text x="20" y="68">Qwen4 Max</text>
+  <text x="20" y="110">Qwen4 35B A3B</text>
+  <!-- Each case occupies 43 units. -->
+  <rect class="pass" x="166" y="45" width="344" height="34"/>
+  <rect class="partial" x="510" y="45" width="129" height="34"/>
+  <rect class="fail" x="639" y="45" width="86" height="34"/>
+  <rect class="pass" x="166" y="87" width="129" height="34"/>
+  <rect class="partial" x="295" y="87" width="86" height="34"/>
+  <rect class="fail" x="381" y="87" width="344" height="34"/>
+  <g text-anchor="middle">
+    <text class="light" x="338" y="68">8 pass</text>
+    <text x="574.5" y="68">3 partial</text>
+    <text class="light" x="682" y="68">2 fail</text>
+    <text class="light" x="230.5" y="110">3 pass</text>
+    <text x="338" y="110">2 partial</text>
+    <text class="light" x="553" y="110">8 fail</text>
+  </g>
+  <path d="M20 143H725" stroke="#cad4e0"/>
+  <text class="heading" x="166" y="173">Cost · 25 turns</text>
+  <text class="heading" x="365" y="173">Median turn</text>
+  <text class="heading" x="564" y="173">90th percentile</text>
+  <text x="20" y="213">Qwen4 Max</text>
+  <text x="20" y="260">Qwen4 35B A3B</text>
+  <!-- Zero-based tracks span $0.50 and 30 seconds, respectively. -->
+  <path class="scale" d="M166 216h161v9H166z M365 216h161v9H365z M564 216h161v9H564z M166 263h161v9H166z M365 263h161v9H365z M564 263h161v9H564z"/>
+  <g class="measure">
+    <rect x="166" y="216" width="139.26" height="9"/>
+    <rect x="166" y="263" width="4.56" height="9"/>
+    <rect x="365" y="216" width="46.05" height="9"/>
+    <rect x="365" y="263" width="31.56" height="9"/>
+    <rect x="564" y="216" width="150.37" height="9"/>
+    <rect x="564" y="263" width="56.94" height="9"/>
+  </g>
+  <text x="166" y="207">$0.4325</text>
+  <text x="166" y="254">$0.0142</text>
+  <text x="365" y="207">8.58 s</text>
+  <text x="365" y="254">5.88 s</text>
+  <text x="564" y="207">28.02 s</text>
+  <text x="564" y="254">10.61 s</text>
+</svg>
