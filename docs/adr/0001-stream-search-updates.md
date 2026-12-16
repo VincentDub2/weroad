@@ -1,19 +1,39 @@
 # Apply search changes when the tool succeeds
 
-The application owns the current search. The agent explores with `searchTrips`. Only a successful `updateSearchFilters` call changes filters from chat. Apply its `search_updated` event immediately so **Back to search** shows the validated criteria and results even if the reply stops early.
+Stream validated filters and results together. A traveler can explore February while keeping January selected. If they accept February, **Back to search** must show it even when the reply stops early.
+
+```mermaid
+sequenceDiagram
+    participant Page as Search page
+    participant Agent as Chat agent
+    participant Tools as Trip tools
+    Page->>Agent: What would February cost?
+    Agent->>Tools: searchTrips (February)
+    Tools-->>Agent: Bali at €929 + reference
+    Agent-->>Page: Preview only
+    Note over Page: Still January
+    Page->>Agent: Switch to February
+    Agent->>Tools: updateSearchFilters (February)
+    Tools-->>Page: search_updated (filters + results)
+    Tools-->>Agent: Updated search + new reference
+    Agent-->>Page: Reply with optional card
+```
 
 ## Present recommendations independently
 
-[Ticket 16](../../.scratch/trip-search/issues/16-conversational-trip-cards.md) separates presentation from search updates. A traveler may ask what February would cost while keeping January selected. Both searches can return the same trip with different departures.
+[Ticket 16](../../.scratch/trip-search/issues/16-conversational-trip-cards.md) separated cards from saved filters. [Inline references](../../.scratch/trip-search/issues/31-inline-trip-references.md) now replace a separate display call.
 
-[Ticket 31](../../.scratch/trip-search/issues/31-inline-trip-references.md) introduced turn-scoped card references. With [ticket 35](../../.scratch/trip-search/issues/35-keyword-search.md), both search tools return references for up to six eligible keyword candidates or three standard results. Each entry binds a trip and featured departure to the filters used for that search. The assistant assesses the evidence for requested experiences. An alternative needs its own search before the assistant can display its card.
-
-The assistant copies the complete `ref` from the selected result into its answer. The server accepts up to three distinct selections from one search and rechecks seats for the current party. Each `trips_shown` event contains the cards accepted so far and their positions in the visible text. The browser saves the latest snapshot with the reply, restores it after refresh and checks availability against the catalog when displaying historical options. The saved search tool message records the trip and departure IDs in display order for follow-ups. This history leaves the active filters unchanged.
+| Stage | Rule |
+| --- | --- |
+| Search | Return up to six [keyword candidates](../../.scratch/trip-search/issues/35-keyword-search.md) or three standard results. Each reference binds a trip, departure and filters. An alternative needs its own search. |
+| Select | Accept up to three distinct references from one search in this turn. Recheck seats for the party. |
+| Stream | Each `trips_shown` event contains all accepted cards and their text positions. The browser saves the latest snapshot. |
+| Restore | Recheck availability when displaying earlier cards. The server keeps ordered IDs for follow-ups. |
 
 ## Require explicit card selection
 
-[Ticket 19](../../.scratch/trip-search/issues/19-native-execution-middleware.md) removed the fallback that inferred cards from titles and prices. Keep that decision. Missing or invalid references never trigger a card or a retry. If the reply stops early, retain successful updates and cards already received, and explain the interruption.
+[Ticket 19](../../.scratch/trip-search/issues/19-native-execution-middleware.md) removed guesses based on names or prices. Missing or invalid references leave the text intact without a card or retry. An interruption preserves updates and cards already received.
 
 ## Trade-off
 
-Inline selection removes a presentation tool call and lets the assistant explain each choice next to its card. The model can still omit or mistype a reference. The benchmark records the cards actually shown, so a good text answer can still fail a presentation check.
+Inline placement saves a tool call. A correct answer can still fail the [presentation check](../local-evaluations.md#final-model-comparison) if the model omits the reference.

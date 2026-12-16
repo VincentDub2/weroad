@@ -1,20 +1,43 @@
 # AI workflow
 
-These sessions record the prompts, options explored and decisions behind the [trip search plan](../.scratch/trip-search/spec.md). For the original acceptance criteria, see the [hiring brief](../docs/project-requirements.md).
+## From plan to verification
+
+We adapted [Matt Pocock’s AI Hero skills](https://aihero.dev/skills) to turn the [WeRoad brief](../docs/project-requirements.md) into small, testable changes.
+
+```mermaid
+flowchart LR
+  A[Requirements] --> B[Spec] --> C[Tickets] --> D[Implement] --> E[Verify]
+  E -->|Fix and retest| D
+```
+
+| Skills | How we used them |
+| --- | --- |
+| [grill-with-docs](../.agents/skills/grill-with-docs/SKILL.md) · [prototype](../.agents/skills/prototype/SKILL.md) | We defined what counts as an [available departure](../GLOSSARY.md) and compared two clickable search layouts. |
+| [to-spec](../.agents/skills/to-spec/SKILL.md) | We reviewed the [specification](../.scratch/trip-search/spec.md) against the brief and agreed on user stories and acceptance checks. |
+| [to-tickets](../.agents/skills/to-tickets/SKILL.md) | We reviewed the [first 15 tickets](03.md#1-proposed-implementation-tickets) together, identifying dependencies and tests for each. |
+| [implement](../.agents/skills/implement/SKILL.md) · [tdd](../.agents/skills/tdd/SKILL.md) | We started with [availability and FAQ answers](05.md) in parallel and used tests to guide implementation. |
+| [code-review](../.agents/skills/code-review/SKILL.md) · [agent-evals](../.agents/skills/agent-evals/SKILL.md) | We checked requirements and code quality separately, replayed [browser journeys](../docs/demo-checks.md) and [compared live replies](../docs/local-evaluations.md#final-model-comparison) for quality, cost and latency. |
+
+## Conversation logs
 
 | Session | What to look for |
 | --- | --- |
 | [01 · Stack and setup](01.md) | Comparing Python and TypeScript, setting up Next.js and LangChain, and importing skills. |
 | [02 · Agent configuration](02.md) | How we configured the [local issue tracker](../docs/agents/issue-tracker.md), [triage labels](../docs/agents/triage-labels.md) and [domain docs](../docs/agents/domain.md). |
 | [03 · Trip search design](03.md) | How the design interview and a scripted prototype informed [trip comparison](../.scratch/trip-search/issues/08-trip-comparison.md), [streaming updates](../docs/adr/0001-stream-search-updates.md) and the [implementation tickets](../.scratch/trip-search/spec.md#implementation-tickets). |
+| [04 · Requirements](04.md) | Moving the brief and preparing the first workflow logs. |
+| [05 · First implementation](05.md) | Parallel work on availability and FAQ answers, review feedback and the date picker. |
+| [06 · Verification](06.md) | Evaluations, deployment, tracing and experiments with state and spelling. |
+| [07 · Conversation design](07.md) | Inline cards, tool limits, tracing, checkpoints and summarization. |
+| [08 · Evaluation and agent design](08.md) | Building the benchmark, testing a shorter prompt, simplifying keyword search and [comparing the two Qwen models](08.md#benchmark-failures-and-model-comparison). |
+| [09 · Chat experience](09.md) | Keeping the input in place while chat loads, [suggesting editable questions](09.md#showing-search-criteria-and-editable-suggestions), rendering Markdown and checking a Tailwind error. |
+| [10 · Final review and submission](10.md) | Checking the hiring brief, protecting the public demo, comparing models and documenting the development workflow. |
 
-The sessions capture the skills available at the time. For the current setup, see [AGENTS.md](../AGENTS.md), the [skill files](../.agents/skills/) and the [lockfile](../skills-lock.json).
+The conversations retain their original wording and historical decisions. We shortened machine paths, repaired links and removed email addresses, private links and identifiers. Three screenshots showing browser tabs or trace details are omitted. For the current setup, see [AGENTS.md](../AGENTS.md), the [skills](../.agents/skills/) and the [lockfile](../skills-lock.json).
 
-We shortened local machine paths and updated repository links for publication.
+## Implementation history
 
-## From plan to verification
-
-The [implementation workflow](../.agents/skills/implement/SKILL.md) starts from a ticket and runs checks at the agreed test boundaries. The [review prompts](../.agents/skills/code-review/SKILL.md) separate standards from specification coverage. Each ticket records the checks and remaining gaps. To inspect the changes locally, run `git log --oneline --no-merges` and then `git show` with a commit ID.
+The [tickets](../.scratch/trip-search/issues/) record checks and remaining gaps. Use `git show <commit>` to inspect a change.
 
 | Decision | Implementation | Evidence |
 | --- | --- | --- |
