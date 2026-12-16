@@ -8,6 +8,10 @@
 
 On 15 December 2026 each model ran the same [13 conversations](../src/evals/scenarios.ts) once, with 25 traveler turns, identical tools, catalog, limits and prompt (`b04eab8404f0`). [Luna](../src/evals/judge.ts) judged each saved conversation independently. Times cover complete turns before trace export and judging. Costs use reported gateway usage.
 
+The [current prompt](../src/lib/agent/prompt.ts) (`d2de3b749579`) drops “Respond concisely in English.” The comparison predates this edit and does not measure multilingual performance.
+
+[Public Langfuse trace](https://cloud.langfuse.com/project/cmxm2w9eo0cddad0d7v5ujwb4/traces/8fb7aad8c7df14a330a7a6f1b5bae885) · In a separate demo with the current prompt, Max used `searchTrips` and `getTripDetails` to verify a Bali cooking class and show the €879 departure (10.83 s, $0.012). If the preview shows `undefined`, use **Download JSON** to read the inputs and outputs.
+
 | Measure | Max | 35B A3B |
 | --- | ---: | ---: |
 | Explicit card requests fulfilled | 3/6 | 2/6 |
